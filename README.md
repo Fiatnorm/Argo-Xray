@@ -1,4 +1,4 @@
-# Argo-Xray · AGX v2026.12.17.02
+# Argo-Xray · AGX v2026.12.17.03
 
 Argo-Xray 在 Debian 或 Ubuntu 上部署基于 Cloudflare Tunnel 的 Xray 服务，提供节点与订阅管理、WARP 分流、流量统计和节点备份。
 
@@ -23,7 +23,7 @@ Argo-Xray 在 Debian 或 Ubuntu 上部署基于 Cloudflare Tunnel 的 Xray 服�
 在 Cloudflare 创建固定 Tunnel，准备 Token，将 Public Hostname 的 Service 指向 `http://127.0.0.1:8080`。安装时可修改回源端口，Cloudflare 中的端口也要对应修改。
 
 ```bash
-release_url='https://r2gate.fiatnorm.pp.ua'
+release_url='https://raw.githubusercontent.com/Fiatnorm/Argo-Xray/main'
 apt-get update &&
   apt-get install -y curl ca-certificates &&
   curl -fsSL --retry 3 --connect-timeout 10 -O "$release_url/argo-xray.sh" &&
@@ -32,9 +32,9 @@ apt-get update &&
   bash argo-xray.sh -i
 ```
 
-进入菜单后选择「1 本地安装」，使用刚校验的脚本。优选入口默认 `www.wto.org:443`，随后询问回源端口。首次默认为 `8080`，重装时回车沿用已保存的端口。
+脚本和 SHA256 校验文件均取自 GitHub 仓库的 `main` 分支。进入菜单后选择「1 本地安装」，使用刚校验的脚本。优选入口默认 `www.wto.org:443`，随后询问回源端口。首次默认为 `8080`，重装时回车沿用已保存的端口。
 
-菜单中的 `2 在线安装` 从同一 R2Gate 地址下载脚本与 SHA-256 校验文件。组件更新查询官方稳定版，Xray 与随包 geosite 一起校验和更新。版本和本地 Git 标签使用 `YYYY.MM.DD.NN`，当天的首个版本从 `01` 开始。
+菜单中的 `2 在线安装` 从GitHub 仓库的 `main` 分支下载脚本与 SHA-256 校验文件。组件更新查询官方稳定版，Xray 与随包 geosite 一起校验和更新。版本和本地 Git 标签使用 `YYYY.MM.DD.NN`，当天的首个版本从 `01` 开始。
 
 Ubuntu 或 Debian 的后台更新持有 APT 锁时，安装会等待锁释放，最长约三分钟。新机初始化仍在运行时，可等系统更新完成后重试安装。
 
@@ -145,7 +145,7 @@ IPv6 代理主机使用方括号，例如 `socks5://user:pass@[2001:db8::1]:1080
 
 ## 与 Argo-Singbox 同机运行
 
-两个项目使用独立的 R2 文件名和管理命令。Argo-Xray 新装默认回源 `8080`、节点 `8081–8085`、统计 API `18086`，与 Argo-Singbox 的默认端口分开。为两个项目分别配置 Tunnel 和 Public Hostname，按各自回源端口映射。Nginx 服务共享，各项目使用自己的配置文件。同机启用 WARP 时，两项目共用官方客户端的 SOCKS5 端口。先启用一个项目，再在另一项目的 WARP 菜单接受共享端口。另一项目使用该端口时，脚本拒绝改写监听端口。
+两个项目各自使用独立的管理命令。Argo-Xray 新装默认回源 `8080`、节点 `8081–8085`、统计 API `18086`，与 Argo-Singbox 的默认端口分开。为两个项目分别配置 Tunnel 和 Public Hostname，按各自回源端口映射。Nginx 服务共享，各项目使用自己的配置文件。同机启用 WARP 时，两项目共用官方客户端的 SOCKS5 端口。先启用一个项目，再在另一项目的 WARP 菜单接受共享端口。另一项目使用该端口时，脚本拒绝改写监听端口。
 
 ## 问题反馈
 
@@ -154,3 +154,7 @@ IPv6 代理主机使用方括号，例如 `socks5://user:pass@[2001:db8::1]:1080
 ## 许可证
 
 [GNU General Public License v3.0](LICENSE)。
+
+## 致谢
+
+感谢 SBA 和 ArgoX 为实现与行为对照提供参考。 [SBA](https://github.com/fscarmen/sba) · [ArgoX](https://github.com/fscarmen/ArgoX)

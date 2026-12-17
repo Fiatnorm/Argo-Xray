@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-VERSION="2026.12.17.02"
+VERSION="2026.12.17.03"
 PROJECT_NAME="Argo-Xray"
 PROJECT_CODE="AGX"
 COMMAND_NAME="agx"
 COMMAND_NAME_UPPER="AGX"
-PROJECT_RELEASE_URL="https://r2gate.fiatnorm.pp.ua"
+PROJECT_RELEASE_URL="https://raw.githubusercontent.com/Fiatnorm/Argo-Xray/main"
 SCRIPT_STATS_URL="https://abacus.jasoncameron.dev"
 SCRIPT_STATS_NAMESPACE="agx"
 SCRIPT_STATS_KEY="fiatnorm"
@@ -589,7 +589,7 @@ load_ui_dictionary() {
   ['安装配置无效']='Invalid installation configuration'
   ['Xray 配置生成失败']='Could not generate the Xray configuration'
   ['订阅面板生成失败']='Could not generate the subscription panel'
-  ['无法从 R2Gate 获取通过 SHA256 校验的安装脚本']='Could not download a checksum-verified installer from R2Gate'
+  ['无法从 GitHub 获取通过 SHA256 校验的安装脚本']='Could not download a checksum-verified installer from GitHub'
   ['下载失败 (已尝试直连和 GitHub 反代)']='Download failed after direct and GitHub proxy attempts'
   ['仅支持 amd64 和 arm64 架构']='Only amd64 and arm64 architectures are supported'
   ['优选入口格式必须为 域名/IP:端口 (IPv6 使用 [地址]:端口)']='Use host:port or [IPv6]:port for the preferred endpoint'
@@ -1678,10 +1678,10 @@ fetch_latest_installer() {
         return 0
       fi
     fi
-    yellow "R2Gate 下载或校验失败 (${attempt}/3)."
+    yellow "GitHub 下载或校验失败 (${attempt}/3)."
   done
   rm -f "$checksum"
-  die "无法从 R2Gate 获取通过 SHA256 校验的安装脚本."
+  die "无法从 GitHub 获取通过 SHA256 校验的安装脚本."
 }
 
 update_apt_indexes() (

@@ -38,7 +38,7 @@
 - 下载遵循超时、重试、反代与 GitHub SHA256 校验。
 - 修改脚本时同步 `VERSION`、README、终端设计稿和 `argo-xray.sh.sha256`。
 - 版本号与本地 Git 标签统一使用 `YYYY.MM.DD.NN`，同一天从 `01` 开始递增。
-- R2Gate 使用独立的 `argo-xray.sh` 和 `argo-xray.sh.sha256` 对象键。
+- 公开下载和在线安装使用 GitHub 的 `main` 分支。测试用 R2Gate 使用独立的 `argo-xray.sh` 和 `argo-xray.sh.sha256` 对象键。
 - 未经用户明确要求，不提交、推送、建仓或发布。
 
 ## 最低验证
