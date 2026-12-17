@@ -1,17 +1,6 @@
-# Argo-Xray · AXR v2026.12.13.01
+# Argo-Xray · AGX v2026.12.17.02
 
-Argo-Xray 是从 ArgoFusion v2.16.1 拆出的单内核项目。使用固定 Cloudflare Tunnel Token 和 Xray，提供五种节点、订阅、WARP 分流、长期流量统计、诊断、节点备份与恢复。
-
-## 项目结构
-
-- `argo-xray.sh`：唯一安装与管理入口。
-- `argo-xray.env.example`：配置格式示例。
-- `argo-xray.sh.sha256`：入口脚本校验值。
-- `reference/ArgoX/`：Xray 路线的只读参考代码；不得随主项目修改。
-- `TERMINAL_UI_DESIGN.md`：64 列终端 UI 合同。
-- `AGENTS.md`：工程、验证和发布约束。
-
-原始 ArgoFusion 工作区及其 `ArgoX/` 参考树不会被本项目自动移动、删除或覆盖。
+Argo-Xray 在 Debian 或 Ubuntu 上部署基于 Cloudflare Tunnel 的 Xray 服务，提供节点与订阅管理、WARP 分流、流量统计和节点备份。
 
 ## 支持范围
 
@@ -19,25 +8,35 @@ Argo-Xray 是从 ArgoFusion v2.16.1 拆出的单内核项目。使用固定 Clou
 - 固定 Cloudflare Argo Token。
 - XTLS/Xray-core 正式稳定版。
 - VLESS、VMess、Trojan WebSocket，VLESS XHTTP，Shadowsocks WebSocket。
-- 每节点 SOCKS5、Cloudflare 官方 WARP SOCKS5 分流。
+- 每节点 HTTP CONNECT / SOCKS5 或 IPv4 / IPv6 直连。Cloudflare WARP 可按域名和 geosite 分类分流。
 - 原始、Base64、Clash/Mihomo、Sing-box 与 User-Agent 自适应订阅。
 - Xray StatsService + SQLite 的每分钟长期流量统计。
 
-不支持 Sing-box 服务端核心，也不提供核心切换。项目仍生成 Sing-box 客户端订阅；这是通用订阅输出，不代表安装 Sing-box 代理核心。
+服务端使用 Xray，订阅面板同时提供 Sing-box 客户端配置。
 
 ## 安装与管理
 
-在 Cloudflare 将 Argo-Xray 的 Public Hostname 指向 `http://127.0.0.1:8080`。从 R2Gate 下载并校验安装脚本，进入菜单后选择 `1 本地安装`。
+首次登录 Debian 或 Ubuntu VPS 后，请在 root Shell 执行以下命令。当前提示符为 `root@…#` 时可直接运行。普通用户可通过 `sudo -i`（已配置 sudo）或 `su -` 切换到 root。
+
+最小系统可能没有 `curl`。若看到 `curl: command not found`，先安装 `curl` 和 `ca-certificates`，再下载脚本。下面的命令已包含这一步。
+
+在 Cloudflare 创建固定 Tunnel，准备 Token，将 Public Hostname 的 Service 指向 `http://127.0.0.1:8080`。安装时可修改回源端口，Cloudflare 中的端口也要对应修改。
 
 ```bash
 release_url='https://r2gate.fiatnorm.pp.ua'
-curl -fsSL --retry 3 --connect-timeout 10 -O "$release_url/argo-xray.sh" &&
+apt-get update &&
+  apt-get install -y curl ca-certificates &&
+  curl -fsSL --retry 3 --connect-timeout 10 -O "$release_url/argo-xray.sh" &&
   curl -fsSL --retry 3 --connect-timeout 10 -O "$release_url/argo-xray.sh.sha256" &&
   sha256sum -c argo-xray.sh.sha256 &&
-  sudo bash argo-xray.sh -i
+  bash argo-xray.sh -i
 ```
 
-菜单中的 `2 在线更新` 从同一 R2Gate 地址下载脚本与 SHA-256 校验文件。版本和本地 Git 标签使用 `YYYY.MM.DD.NN`，当天的首个版本从 `01` 开始。
+进入菜单后选择「1 本地安装」，使用刚校验的脚本。优选入口默认 `www.wto.org:443`，随后询问回源端口。首次默认为 `8080`，重装时回车沿用已保存的端口。
+
+菜单中的 `2 在线安装` 从同一 R2Gate 地址下载脚本与 SHA-256 校验文件。组件更新查询官方稳定版，Xray 与随包 geosite 一起校验和更新。版本和本地 Git 标签使用 `YYYY.MM.DD.NN`，当天的首个版本从 `01` 开始。
+
+Ubuntu 或 Debian 的后台更新持有 APT 锁时，安装会等待锁释放，最长约三分钟。新机初始化仍在运行时，可等系统更新完成后重试安装。
 
 安装后的主要路径：
 
@@ -55,24 +54,26 @@ curl -fsSL --retry 3 --connect-timeout 10 -O "$release_url/argo-xray.sh" &&
 /etc/systemd/system/argo-xray-tunnel.service
 /etc/systemd/system/argo-xray-traffic.service
 /etc/systemd/system/argo-xray-traffic.timer
-/usr/local/bin/ax
-/usr/local/bin/AX
+/usr/local/bin/agx
+/usr/local/bin/AGX
 ```
 
-管理入口：
+管理命令和单字母参数支持大小写。例如 `agx -x` 与 `AGX -X` 都执行诊断，`agx -i -f 文件` 与 `AGX -I -F 文件` 都从配置文件安装。
 
 ```text
-ax         控制中心
-ax -n      节点订阅
-ax -c      配置中心
-ax -a      服务管理
-ax -t      流量统计
-ax -x      运行诊断
-ax -i      项目安装
-ax -v      组件更新
-ax -k      创建备份 / 恢复配置
-ax -b      系统工具 (BBR / DD)
-ax -u      项目卸载
+agx         控制中心
+agx -n      节点订阅
+agx -c      配置中心
+agx -a      服务管理
+agx -t      流量统计
+agx -x      运行诊断
+agx -i / AGX -I  项目安装
+agx -v      组件更新
+agx -k      备份恢复
+agx -b      系统工具
+agx -u      项目卸载
+agx -l      切换语言
+agx -f 文件  导入配置
 ```
 
 ## 节点与订阅
@@ -81,53 +82,75 @@ ax -u      项目卸载
 
 | 节点 | 传输 | 默认路径 |
 | --- | --- | --- |
-| VLESS | WebSocket | `/argo-vl` |
-| VMess | WebSocket，AES-128-GCM，AlterID 0 | `/argo-vm` |
-| Trojan | WebSocket | `/argo-tr` |
-| Shadowsocks | WebSocket，ChaCha20-IETF-Poly1305，Mux 关闭 | `/argo-sh` |
-| VLESS | XHTTP，`mode=auto`，HTTP/1.1 回源 | `/argo-xh` |
+| VLESS | WebSocket | `/agx-vl` |
+| VMess | WebSocket，AES-128-GCM，AlterID 0 | `/agx-vm` |
+| Trojan | WebSocket | `/agx-tr` |
+| Shadowsocks | WebSocket，TCP，ChaCha20-IETF-Poly1305，Mux 关闭 | `/agx-sh` |
+| VLESS | XHTTP，客户端 `packet-up`，HTTP/1.1 回源 | `/agx-xh` |
 
-Nginx 为 WebSocket 转发 Upgrade 请求，为 XHTTP 关闭请求和响应缓冲。VLESS、VMess 和 Trojan 的 WebSocket 订阅启用 2560 字节 early data。优选入口改端口时，VMess 和其他协议随订阅一起更新。修改回源端口后需同步 Cloudflare 中的 Service 地址，各节点监听端口继续使用 `nodes.conf` 中的值。
+Nginx 为 WebSocket 转发 Upgrade 请求，为 XHTTP 关闭请求和响应缓冲。XHTTP 入站设置为 `auto`，客户端订阅使用 `packet-up`，避免 TLS 客户端自动选用 `stream-up` 后遇到 HTTP/1.1 回源长上传中断。已有客户端可刷新订阅切换模式。VLESS、VMess 和 Trojan 的 WebSocket 订阅启用 2560 字节 early data。优选入口改端口时，VMess 和其他协议随订阅一起更新。在配置中心修改回源端口后，节点监听端口按配置顺序从新回源端口加 1 起依次分配。随后需同步 Cloudflare 中的 Service 地址。
+
+如果新回源和旧节点、旧回源和新节点互相占用端口，先切换到一段不重叠的回源端口，再切换到目标端口。
+
+Xray 入站使用 HTTP、TLS 和 QUIC 嗅探结果更新目标地址。节点、路由及出站变更优先通过回环 Xray API 增量应用，Nginx 配置变化时平滑重载。修改或删除入站会关闭对应监听，修改前应安排受影响客户端重连。核心静态设置变化或热更新失败时重启 Xray。Cloudflared 服务定义变化时重启隧道。
+
+Xray 记录警告和错误。连接流量通过 StatsService 统计，Nginx 沿用系统的回源访问日志策略。回环代理清除客户端可携带的 `X-Forwarded-For`，避免新版 Xray 按请求记录未受信任的转发头警告。
 
 `nodes.conf` 每行格式：
 
 ```text
-标签|协议|传输路径|本地端口|SOCKS5
+标签|协议|传输路径|本地端口|节点出站
 ```
 
-协议为 `vless`、`vmess`、`trojan`、`vless-xhttp`、`shadowsocks`。新安装默认各生成一个节点；升级不会向已有节点文件静默插入新节点。
+协议为 `vless`、`vmess`、`trojan`、`vless-xhttp`、`shadowsocks`。新安装默认各生成一个节点，标签依次为 AGX-Vl、AGX-Vm、AGX-Tr、AGX-Xh、AGX-Sh。已有标准目录安装沿用当前节点。节点出站接受以下取值：
 
-`ax -n` 按订阅面板、节点链接格式、自适应、Base64、Clash/Mihomo、Sing-box 的顺序显示链接，只为自适应订阅显示一张 QR。原始和 Base64 提供五类节点。Clash/Mihomo 的 XHTTP 节点需要支持该传输的 Mihomo 版本。官方 Sing-box 的传输类型覆盖四类 WebSocket 节点，XHTTP-only 配置会生成空的 `outbounds` 列表。客户端指纹可在配置中心选择 Chrome 或 Firefox，应用到支持该字段的订阅节点。
+| 第五字段 | 行为 |
+| --- | --- |
+| 留空 | 使用全局直连选项 |
+| `direct:ipv4` / `direct:ipv6` | 固定此节点的直连地址族 |
+| `http://user:pass@host:port` | HTTP CONNECT，只承载 TCP |
+| `socks5://user:pass@host:port` | SOCKS5，UDP 取决于代理支持 |
 
-`ax -c` 的配置导入读取 `argo-xray.env` 格式的全局参数。可只填写需要更新的配置项，节点仍通过配置中心或节点备份管理。导入前校验格式和端口，确认后才应用。
+IPv6 代理主机使用方括号，例如 `socks5://user:pass@[2001:db8::1]:1080`。
+
+`agx -n` 按订阅面板、节点链接格式、自适应、Base64、Clash/Mihomo、Sing-box 的顺序显示链接，只为自适应订阅显示一张 QR。原始和 Base64 提供五类节点。Clash/Mihomo 的 XHTTP 节点需要支持该传输的 Mihomo 版本。官方 Sing-box 的传输类型覆盖四类 WebSocket 节点，有兼容节点时提供带 TUN、DNS 和自动选择组的完整客户端配置。纯 XHTTP 配置生成空的 `outbounds` 列表。客户端指纹可在配置中心选择 Chrome 或 Firefox，应用到支持该字段的订阅节点。
+
+`agx -l` 或控制中心 11 可切换简体中文和英文。订阅首页跟随语言设置，也可以直接访问对应语言页面。面板提供复制、打开、下载、浅色/深色主题和订阅资源状态检查。
+
+`agx -c` 的配置导入或 `agx -f <配置文件>` 读取 [配置示例](argo-xray.env.example) 所示格式的全局参数。可只填写需要更新的配置项，例如单独导入 `SERVER` 主机名会沿用当前入口端口。节点通过配置中心或节点备份管理。确认后应用配置，如新增监听端口已被占用，将恢复原配置并保留正在运行的服务。首次安装可使用 `bash argo-xray.sh -i -f <配置文件>`。
+
+## 直连与 WARP
+
+配置中心 12 管理全局直连地址族。默认 `auto` 优先解析 IPv4，生成配置时若只探测到 IPv6 路由则优先解析 IPv6。全局显式设置和节点第五字段各自指定优先地址族。首选地址族解析无结果时查询另一族。
+
+配置中心 9 管理 WARP。新装 SOCKS5 默认为 `40000`，已保存的端口继续沿用。分类由 Xray 发布包的 `geosite.dat` 提供，未知分类会使配置验证失败。
+
+进入「WARP 分流 → 6 节点 WARP 设置」按标签选择节点。默认节点使用全局域名、geosite 和 WARP 地址族。设置独立规则后，该节点只按自己的规则匹配，未命中时沿用原有代理或直连。域名字段单独输入 `all`，可让该节点的所有目的地址都走 WARP。地址族控制域名解析，IP 字面量保持原地址族。「恢复全局设置」清除独立规则。节点规则保存在环境配置的 `WARP_NODE_RULES` 中，节点备份仍保存五字段的 `nodes.conf`；迁移独立规则时另行保留和导入环境配置。
+
+确认导入启用 WARP 的配置后，脚本按需从已校验的同版本 Xray 发布包补齐 `geosite.dat`，验证新配置并安装或启动 WARP SOCKS5。已有 WARP 代理端口需要改变时，应用失败会尝试恢复旧端口。
+
+## 脚本调用量
+
+控制中心页头显示 Abacus 的 `agx/fiatnorm` 累计调用量。常用管理入口尝试计数一次，在线安装重新执行脚本时仅读取数值。卸载和后台定时流量采集不发统计请求。可通过 [Abacus 计数接口](https://abacus.jasoncameron.dev/get/agx/fiatnorm) 查询当前值。
 
 ## 流量统计
 
-ArgoX 在需要展示流量时调用当前 Xray 进程的 `api statsquery`，并在当次命令内汇总内存计数。Argo-Xray 使用相同 API 读取回环 `StatsService` 的非重置计数，每分钟计算增量并写入 SQLite。进程重启后，账本延续累计值，并以新的进程启动标识计算增量。
+系统每分钟通过回环 Xray StatsService 读取计数并将增量写入 SQLite。核心重启后，累计值继续保留，后续增量以新进程的计数为基线。
 
-节点入站统计按节点标签汇总。共享的 direct、WARP 和 SOCKS5 出站计数按出口汇总。
+统计 API 固定监听 `127.0.0.1:18086`。定时器使用正在运行的 Xray 可执行文件查询计数。节点入站统计按节点标签汇总，出站统计按出口标签汇总。已有标准目录安装继续使用当前 SQLite 账本。
 
-## 从 ArgoFusion 迁移
+## 备份与恢复
 
-两个新项目不会自动接管 `/etc/afs`，避免拆分时误停或覆盖现有 ArgoFusion。推荐流程：
+`agx -k` 用于导出和恢复 AGX 节点归档。完整迁移还需单独保存环境配置、语言和流量数据库。节点 WARP 规则随环境配置保存。
 
-1. 在旧项目执行 `af -k` 备份 `nodes.conf`。
-2. 停止旧项目，确认目标端口和 Nginx 配置不冲突。
-3. 安装 Argo-Xray，重新填写 Token、域名、UUID、优选入口和 WARP 参数。
-4. 使用 `ax -k` 恢复节点备份，再执行 `ax -x`。
+## 与 Argo-Singbox 同机运行
 
-### 与 Argo-Singbox 同机运行
+两个项目使用独立的 R2 文件名和管理命令。Argo-Xray 新装默认回源 `8080`、节点 `8081–8085`、统计 API `18086`，与 Argo-Singbox 的默认端口分开。为两个项目分别配置 Tunnel 和 Public Hostname，按各自回源端口映射。Nginx 服务共享，各项目使用自己的配置文件。同机启用 WARP 时，两项目共用官方客户端的 SOCKS5 端口。先启用一个项目，再在另一项目的 WARP 菜单接受共享端口。另一项目使用该端口时，脚本拒绝改写监听端口。
 
-两个项目使用独立的 R2 文件名和管理命令。Argo-Xray 新装默认回源 `8080`、节点 `8081–8085`、统计 API `18086`，与 Argo-Singbox 的默认端口分开。已有 Argo-Xray 安装沿用原端口。为两个项目分别配置 Tunnel 和 Public Hostname，按各自回源端口映射。Nginx 服务共享，各项目使用自己的配置文件。
+## 问题反馈
 
-## 验证边界
+遇到安装或连接问题时，先运行 `agx -x`。反馈时可提供脚本版本、系统版本和诊断错误行。
 
-本地最低验证：
+## 许可证
 
-```bash
-bash -n argo-xray.sh
-sha256sum -c argo-xray.sh.sha256
-grep -n $'\r' argo-xray.sh && exit 1 || true
-```
-
-本地可使用 Nginx 和 Xray 验证回源。VPS 上的 systemd、Cloudflare Tunnel 及公网 WS/XHTTP 仍需在目标环境实测。
+[GNU General Public License v3.0](LICENSE)。

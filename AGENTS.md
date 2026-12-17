@@ -8,8 +8,8 @@
 
 ## 固定命名
 
-- 项目标识：`AXR`
-- 管理命令：`ax`、`AX`
+- 项目标识：`AGX`
+- 管理命令：`agx`、`AGX`
 - 工作目录：`/etc/argo-xray`
 - 配置：`/etc/argo-xray/config/argo-xray.env`
 - 核心配置：`/etc/argo-xray/config/xray.json`
@@ -17,17 +17,19 @@
 - 服务：`argo-xray-core`、`argo-xray-tunnel`、`argo-xray-traffic`
 - 仓库：`Fiatnorm/Argo-Xray`
 
-不得把以上名称改回 ArgoFusion/AFS，也不得复用 Argo-Singbox 的目录、服务或命令。
+保留 AGX 的独立命名空间。不得复用 Argo-Singbox 的目录、服务或命令。
 
 ## 功能合同
 
 - 支持 VLESS、VMess、Trojan WS、VLESS XHTTP、Shadowsocks WS。
-- `nodes.conf` 固定为 `标签|协议|路径|端口|SOCKS5`，五字段均由同一生成流程消费。
+- `nodes.conf` 固定为 `标签|协议|路径|端口|节点出站`，五字段均由同一生成流程消费。
 - 保留原始、Base64、Clash/Mihomo、Sing-box、自适应订阅；Sing-box 订阅是客户端输出格式，不代表安装 Sing-box 服务端核心。
-- 保留每节点 SOCKS5、WARP 域名优先路由及 `WARP → 节点 SOCKS5 → direct` 顺序。
+- 支持每节点 HTTP CONNECT / SOCKS5 URL 和 IPv4 / IPv6 直连。代理采用 `http://user:pass@host:port` 或 `socks5://user:pass@host:port`。保持 `WARP 域名/geosite → 节点出站 → 全局直连` 顺序。
 - 保留 Xray StatsService + SQLite 长期计数，查询必须使用当前 Xray 二进制的 `api statsquery`。
-- 保留安装、更新、诊断、备份恢复、卸载及 64 列中文终端 UI；唯一删除的原双内核功能是核心切换。
-- 不得自动接管或删除 `/etc/afs`；从 ArgoFusion 迁移使用节点备份恢复显式完成。
+- 保留安装、更新、诊断、备份恢复、卸载及 64 列中英双语终端 UI；唯一删除的原双内核功能是核心切换。
+- 备份恢复只接受 AGX 节点归档。管理操作仅处理本项目拥有的文件、服务与命令。
+
+- 公开单字母参数及安装时的配置文件选项支持大小写，示例为 `agx -x`、`AGX -X` 和 `AGX -I -F 文件`。WARP SOCKS5 默认端口为 `40000`，同机启用时共享官方监听。
 
 ## 安全与发布
 
@@ -48,6 +50,6 @@ git diff --check
 if grep -n $'\r' argo-xray.sh; then exit 1; fi
 ```
 
-还必须检查：脚本不存在 Sing-box 服务端配置/安装/切换代码；非 TTY、`TERM=dumb`、`NO_COLOR` 无 ANSI；生成 JSON 可解析；五类节点及三类订阅中的 Shadowsocks `mux=0` 约束保持。
+还必须检查：脚本不存在 Sing-box 服务端配置/安装/切换代码；双语可切换；代理 URL 校验严格；WARP 分类和出站地址族按优先级生成；非 TTY、`TERM=dumb`、`NO_COLOR` 无 ANSI；生成 JSON 可解析；五类节点及三类订阅中的 Shadowsocks `mux=0` 约束保持。
 
 没有真实 VPS 时，不得宣称 systemd、Nginx、Xray、Cloudflare 或公网 WS/XHTTP 已端到端通过。
