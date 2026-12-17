@@ -1,4 +1,4 @@
-# Argo-Xray · AGX v2026.12.17.03
+# Argo-Xray · AGX v2026.12.17.07
 
 Argo-Xray 用于在 Debian 或 Ubuntu 上部署和管理 Cloudflare Tunnel 节点。脚本安装 Xray 和 cloudflared，通过 Nginx 回源。运行 `agx` 即可管理节点、订阅和服务。
 
@@ -55,9 +55,13 @@ agx -f /path/to/argo-xray.env
 - **导入客户端**：从 `agx -n` 复制对应客户端的订阅地址，粘贴到客户端的订阅导入页面。也可以打开订阅面板，在 Status 页检查订阅是否可访问。
 - **选择传输**：VLESS XHTTP 使用 `packet-up`，可通过原始链接、Base64 或支持 XHTTP 的 Mihomo 客户端导入。Sing-box 订阅包含四种 WebSocket 节点。
 
+节点与路由改动优先通过 Xray API 热更新。涉及核心静态设置或热更新失败时会重启 Xray，原核心连接会断开。
+
 ## 直连与 WARP
 
-直连默认优先使用 IPv4，仅有 IPv6 路由时优先使用 IPv6。在「配置中心 → WARP 分流」可按域名或 geosite 为全局或指定节点设置规则。命中的流量走 WARP，其余流量使用节点指定出站，节点未指定时使用全局直连。将单节点的域名规则设为 `all` 可让该节点的全部流量走 WARP。
+直连默认优先使用 IPv4，仅有 IPv6 路由时使用 IPv6。在「配置中心 → WARP 分流」按域名或 geosite 配置 WARP。命中规则时走 WARP，其余流量使用节点指定出站，未指定时使用全局直连。
+
+启用 WARP 时可选 warp-IPv4（默认）或 warp-IPv6。节点默认继承全局规则，也可单独设置域名、geosite 和出口。域名输入 `All` 匹配全部目标，输入 `None` 取消全匹配。独立规则为空时该节点不走 WARP，选择「恢复全局设置」可重新继承。
 
 ## 流量统计与备份
 

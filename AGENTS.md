@@ -9,7 +9,8 @@
 ## 功能约定
 
 - 保留 VLESS、VMess、Trojan 和 Shadowsocks WS，以及 VLESS XHTTP。订阅提供原始、Base64、Clash/Mihomo、Sing-box 和自适应格式。Shadowsocks 订阅保持禁用多路复用，原始和 Sing-box 用 `mux=0`，Clash/Mihomo 用 `mux: false`。
-- `nodes.conf` 固定使用 `标签|协议|路径|端口|节点出站`，五字段由同一生成流程消费。出站按 WARP 域名/geosite → 节点出站 → 全局直连应用。节点可指定 IPv4/IPv6 直连或 `http://user:pass@host:port`、`socks5://user:pass@host:port`。WARP SOCKS5 默认 `40000`，同机启用时共用官方监听并保护共享端口。
+- `nodes.conf` 固定使用 `标签|协议|路径|端口|节点出站`，五字段由同一生成流程消费。出站按 WARP 域名/geosite → 节点出站 → 全局直连应用。节点可指定 IPv4/IPv6 直连或 `http://user:pass@host:port`、`socks5://user:pass@host:port`。WARP SOCKS5 默认 `40000`。同机共用 warp-svc，核对监听进程及 IPv4 回环地址。节点独立空规则覆盖全局规则。
+- 配置事务先验证生成配置。Xray 入站、出站和路由优先经本地 API 热更新，失败时重启核心。仅在 Nginx 或隧道配置变化时分别重载、重启，失败时恢复配置和订阅。
 - 流量用当前 Xray 二进制的 `api statsquery` 查询 StatsService，累计增量写入 SQLite。备份恢复只接受 AGX 节点归档。
 - 保留安装、更新、诊断、备份恢复、卸载和 64 列中英双语终端。公开命令和单字母选项支持大小写，包括 `AGX -I -F 文件`。界面约定见 [TERMINAL_UI_DESIGN.md](TERMINAL_UI_DESIGN.md)。
 
@@ -17,7 +18,7 @@
 
 - 保持 `set -Eeuo pipefail`、LF、变量正确引用和 `mktemp` 临时文件。配置文件权限为 `600`，`config/` 和 `data/` 为 `700`，`subscriptions/` 为 `755`。
 - 保留 Token、UUID、域名、端口、节点、代理 URL 和备份归档的严格校验。下载保留超时、重试、反代和 GitHub SHA-256 校验。
-- 修改脚本时同步 `VERSION`、README、终端设计稿及 `argo-xray.sh.sha256`。版本和本地 Git 标签按 `YYYY.MM.DD.NN` 编号，每天从 `01` 开始。
+- 修改脚本时同步 `VERSION`、README、终端设计稿及 `argo-xray.sh.sha256`。版本按 `YYYY.MM.DD.NN` 编号，每天从 `01` 递增。
 - 公共下载和在线安装指向 `Fiatnorm/Argo-Xray` 的 `main` 分支。R2Gate 测试用 `argo-xray.sh` 和 `argo-xray.sh.sha256` 两个独立对象键。提交、推送、建仓或发布须有用户明确授权。
 
 ## 验证

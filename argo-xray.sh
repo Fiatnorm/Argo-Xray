@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-VERSION="2026.12.17.03"
+VERSION="2026.12.17.07"
 PROJECT_NAME="Argo-Xray"
 PROJECT_CODE="AGX"
 COMMAND_NAME="agx"
@@ -92,13 +92,18 @@ load_ui_dictionary() {
   ['客户端指纹无效.']='Invalid client fingerprint.'
   ['WARP 出口']='WARP egress'
   ['节点 WARP 设置']='Node WARP settings'
-  ['使用全局设置']='Using global settings'
+  ['独立']='Independent'
   ['设置独立规则']='Set independent rules'
+  ['All 匹配全部目标网站，None 取消.']='All matches every destination. None cancels it.'
+  ['WARP 状态']='WARP status'
+  ['WARP 配置']='WARP configuration'
+  ['未检测到可用路由']='No usable route detected'
+  ['WARP 出口 [warp-IPv4 / warp-IPv6; 默认 warp-IPv4]: ']='WARP egress [warp-IPv4 / warp-IPv6; default warp-IPv4]: '
+  ['请先从域名规则删除 all.']='Remove all from the domain rules first.'
+  ['使用全局设置']='Using global settings'
   ['恢复全局设置']='Restore global settings'
   ['节点 WARP 配置无效.']='Invalid node WARP configuration.'
   ['all 必须单独填写在域名规则中.']='Enter all by itself in the domain field.'
-  ['逗号分隔；单独输入 all 匹配所有目标；输入 - 清空当前字段.']='Comma-separated. Use all alone for every destination, or - to clear a field.'
-  ['WARP 地址族']='WARP address family'
   ['Argo 回源端口']='Argo origin port'
   ['另一项目正在使用 WARP SOCKS5 端口 ']='The other project uses WARP SOCKS5 port '
   ['请使用该共享端口.']='Use that shared port.'
@@ -137,7 +142,7 @@ load_ui_dictionary() {
   ['修改节点']='Edit node'
   ['修改配置']='Modify configuration'
   ['停用']=Disable
-  ['全局']='overall situation'
+  ['全局']='Global'
   ['全局流量']='Traffic total'
   ['公网']='Public network'
   ['公网出口']='Public egress'
@@ -909,6 +914,7 @@ pad_left() {
 ui_page() {
   local title mode="${2:-none}" hint="" hint_text="" title_width hint_width padding default_text exit_text
   title="$(ui_text "$1")"
+  [[ -z "${3:-}" ]] || title="${PROJECT_NAME} · $3 $title"
   case "$mode" in
     main|back) hint_text="退出" ;;
     cancel) hint_text="取消" ;;
@@ -924,30 +930,24 @@ ui_page() {
     title_width="$(display_width "◆ $title")"
     hint_width="$(display_width "$hint")"
     padding=$((UI_WIDTH - title_width - hint_width))
-    if ((padding >= 2)); then
-      if [[ "$mode" == "default" ]]; then
-        printf '%*s%sEnter%s · %s%s%s | %s0%s · %s%s%s\n' "$padding" '' \
-          "$C_BRIGHT_YELLOW" "$C_RESET" "$C_BRIGHT_WHITE" "$default_text" "$C_RESET" \
-          "$C_BRIGHT_YELLOW" "$C_RESET" "$C_BRIGHT_WHITE" "$exit_text" "$C_RESET"
-      else
-        printf '%*s%s0%s · %s%s\n' "$padding" '' "$C_BRIGHT_YELLOW" "$C_BRIGHT_WHITE" \
-          "$hint_text" "$C_RESET"
-      fi
+    if ((padding < 2)); then
+      [[ -n "${3:-}" ]] || printf '\n'
+      padding=2
+    fi
+    if [[ "$mode" == "default" ]]; then
+      printf '%*s%sEnter%s · %s%s%s | %s0%s · %s%s%s\n' "$padding" '' \
+        "$C_BRIGHT_YELLOW" "$C_RESET" "$C_BRIGHT_WHITE" "$default_text" "$C_RESET" \
+        "$C_BRIGHT_YELLOW" "$C_RESET" "$C_BRIGHT_WHITE" "$exit_text" "$C_RESET"
     else
-      if [[ "$mode" == "default" ]]; then
-        printf '\n  %sEnter%s · %s%s%s | %s0%s · %s%s%s\n' \
-          "$C_BRIGHT_YELLOW" "$C_RESET" "$C_BRIGHT_WHITE" "$default_text" "$C_RESET" \
-          "$C_BRIGHT_YELLOW" "$C_RESET" "$C_BRIGHT_WHITE" "$exit_text" "$C_RESET"
-      else
-        printf '\n  %s0%s · %s%s\n' "$C_BRIGHT_YELLOW" "$C_BRIGHT_WHITE" "$hint_text" "$C_RESET"
-      fi
+      printf '%*s%s0%s · %s%s\n' "$padding" '' "$C_BRIGHT_YELLOW" "$C_BRIGHT_WHITE" \
+        "$hint_text" "$C_RESET"
     fi
   else
     printf '\n'
   fi
   ui_line
 }
-brand() { ui_page "$1" "${2:-none}"; }
+brand() { ui_page "$1" "${2:-none}" "${3:-}"; }
 system_summary() {
   local os="Linux" arch kernel
   if [[ -r /etc/os-release ]]; then
@@ -974,24 +974,27 @@ geojs_field() {
   fi
 }
 geojs_query() {
-  local family="$1" source destination
-  local -a bind=()
-  destination=1.1.1.1
-  [[ "$family" == 6 ]] && destination=2606:4700:4700::1111
-  # 与 SBA 一样按地址族检测并绑定默认公网路由, 排除环境代理.
-  source="$(ip -"$family" route get "$destination" 2>/dev/null | awk '{for(i=1;i<NF;i++) if($i=="src") {print $(i+1); exit}}' || true)"
-  [[ -z "$source" ]] || bind=(--interface "$source")
-  curl -"$family"fsS --noproxy '*' "${bind[@]}" --connect-timeout 2 --max-time 3 \
+  local family="$1" route source destination=1.1.1.1
+  [[ "$family" != 6 ]] || destination=2606:4700:4700::1111
+  route="$(ip -"$family" route get "$destination" 2>/dev/null)" || return 1
+  source="$(awk '{for(i=1;i<NF;i++) if($i=="src") {print $(i+1); exit}}' <<<"$route")"
+  case "$family" in
+    4) valid_ipv4 "$source" && [[ "$source" != 0.* && "$source" != 127.* && "$source" != 169.254.* ]] || return 1 ;;
+    6) [[ "$source" == *:* && "$source" != :: && "$source" != ::1 && "${source,,}" != fe[89ab]* ]] || return 1 ;;
+  esac
+  # Keep the request on the interface selected for this address family.
+  curl -"$family"fsS --noproxy '*' --interface "$source" --connect-timeout 2 --max-time 3 \
     "$GEOJS_GEO_URL" 2>/dev/null || true
 }
 detect_public_ips() {
   local stage ipv4_pid ipv6_pid
   [[ "${PUBLIC_IPS_DETECTED:-0}" == 1 ]] && return 0
-  stage="$(mktemp -d)"
+  stage="$(mktemp -d)" || return 1
   geojs_query 4 >"$stage/ipv4" & ipv4_pid=$!
   geojs_query 6 >"$stage/ipv6" & ipv6_pid=$!
-  wait "$ipv4_pid" || true
-  wait "$ipv6_pid" || true
+  PUBLIC_IPV4_ROUTE=1 PUBLIC_IPV6_ROUTE=1
+  wait "$ipv4_pid" || PUBLIC_IPV4_ROUTE=0
+  wait "$ipv6_pid" || PUBLIC_IPV6_ROUTE=0
   PUBLIC_IPV4_JSON="$(cat "$stage/ipv4")"
   PUBLIC_IPV6_JSON="$(cat "$stage/ipv6")"
   rm -rf "$stage"
@@ -1009,7 +1012,7 @@ public_ip_details() {
   if [[ "${PUBLIC_IPS_DETECTED:-0}" == 1 ]]; then
     if [[ "$family" == 4 ]]; then json="${PUBLIC_IPV4_JSON:-}"; else json="${PUBLIC_IPV6_JSON:-}"; fi
   else
-    json="$(geojs_query "$family")"
+    json="$(geojs_query "$family")" || return 1
   fi
   json="$(tr '\n' ' ' <<<"$json")"
   [[ -n "$json" ]] || return 1
@@ -1033,6 +1036,15 @@ public_ip_details() {
   [[ "$asn" =~ ^[0-9]+$ ]] && asn="AS${asn}"
   printf '%s|%s|%s|%s' "$ip" "${country:-未知}" "${asn:-未知}" "${organization:-未知}"
 }
+public_ip_missing() {
+  local route="PUBLIC_IPV${1}_ROUTE"
+  if [[ "${!route:-1}" == 0 ]]; then
+    printf '未检测到可用路由'
+  else
+    printf 'GeoJS 查询失败 · 未确认出口'
+  fi
+}
+
 public_ipv4_details() { public_ip_details 4; }
 public_ipv6_details() { public_ip_details 6; }
 node_overview() {
@@ -1091,8 +1103,7 @@ service_label() {
 warp_status() {
   if [[ "${WARP_ENABLED:-0}" != "1" ]]; then
     printf '未启用 · 可选功能'
-  elif systemctl is-active --quiet warp-svc 2>/dev/null &&
-    ss -lntH "sport = :${WARP_PROXY_PORT}" 2>/dev/null | grep -q .; then
+  elif warp_proxy_listening; then
     printf '已启用 · 运行中 · 127.0.0.1:%s' "$WARP_PROXY_PORT"
   else
     printf '已启用 · 异常: 本地 SOCKS5 不可用'
@@ -1218,6 +1229,7 @@ after_menu_selection() {
   printf '\n'
   # The next section already has its leading blank line.
   UI_LAST_WAS_LINE=1
+  UI_AFTER_INPUT=0
   ui_pause
 }
 
@@ -1234,6 +1246,7 @@ read_input() {
   read_prompt "$1" "$2" || exit 0
   printf -v "$2" '%s' "${!2%$'\r'}"
   [[ "${!2}" != 0 ]] || exit 0
+  UI_AFTER_INPUT=1
 }
 is_confirmed() { [[ "${1:-}" =~ ^[Yy]$ ]]; }
 menu_item() {
@@ -1457,7 +1470,6 @@ normalize_node_warp_rule() {
   domains="$(normalize_warp_domains "$domains")" || return 1
   [[ ",$domains," != *,all,* && ",$geosites," != *,all,* ]] ||
     die "all 必须单独填写在域名规则中."
-  [[ -n "$domains$geosites" ]] || die "至少需要一个域名或 geosite 分类."
   printf '%s:%s:%s\n' "$family" "$domains" "$geosites"
 }
 
@@ -1510,6 +1522,7 @@ parse_node_proxy() {
     http://*|socks5://*)
       [[ "$1" != http://* ]] || type=http
       authority="${1#*://}"
+      authority="${authority%/}"
       [[ "$authority" == *@* && "${authority%@*}" != *@* ]] || return 1
       credentials="${authority%@*}"; authority="${authority##*@}"
       [[ "$credentials" == *:* ]] || return 1
@@ -1558,8 +1571,8 @@ select_node_egress() {
   detect_public_ips
   [[ "$current" == direct:ipv6 || ( -z "$PUBLIC_IPV4" && -n "$PUBLIC_IPV6" ) ]] && default=6
   [[ -n "$PUBLIC_IPV4" || -n "$PUBLIC_IPV6" ]] || die "未能验证公网出口, 请检查网络或 GeoJS 后重试."
-  key_value "IPv4 出口" "${PUBLIC_IPV4:-没有}"
-  key_value "IPv6 出口" "${PUBLIC_IPV6:-没有}"
+  menu_hint "$(pad_right "$(ui_text 'IPv4 出口')" "$UI_LABEL_WIDTH")  ${PUBLIC_IPV4:-没有}"
+  menu_hint "$(pad_right "$(ui_text 'IPv6 出口')" "$UI_LABEL_WIDTH")  ${PUBLIC_IPV6:-没有}"
   if [[ -n "$PUBLIC_IPV4" && -n "$PUBLIC_IPV6" ]]; then
     read_input "直连出口 [IPv4 / IPv6; 默认 IPv${default}]: " choice
     case "${choice,,}" in
@@ -2566,7 +2579,7 @@ show_public_ips() {
       IFS='|' read -r ip country asn isp <<<"$details"
       ip_value "VPS IPv$family" "$ip · $country · $asn · $isp"
     else
-      ip_value "VPS IPv$family" "GeoJS 查询失败 · 未确认出口"
+      ip_value "VPS IPv$family" "$(public_ip_missing "$family")"
     fi
   done
 }
@@ -3327,15 +3340,13 @@ xray_config_api() {
 }
 
 check_changed_listeners() {
-  local snapshot="$1" port previous listeners peer_port="" warp_pid=""
+  local snapshot="$1" port previous listeners
   local -A previous_ports=()
+  [[ "$WARP_ENABLED" != 1 ]] || check_warp_proxy_port || return 1
   previous="$(
     ENV_FILE="$snapshot/${ENV_FILE##*/}"
     load_env
     valid_port "$ORIGIN_PORT" && printf '%s\n' "$((10#$ORIGIN_PORT))"
-    if [[ "$WARP_ENABLED" == 1 ]] && valid_port "$WARP_PROXY_PORT"; then
-      printf '%s\n' "$((10#$WARP_PROXY_PORT))"
-    fi
     if [[ -f "$snapshot/${NODES_CONFIG##*/}" ]]; then
       awk -F'|' '{print $4+0}' "$snapshot/${NODES_CONFIG##*/}"
     fi
@@ -3343,23 +3354,12 @@ check_changed_listeners() {
   while IFS= read -r port; do
     [[ -z "$port" ]] || previous_ports[$port]=1
   done <<<"$previous"
-  if [[ "$WARP_ENABLED" == 1 ]]; then
-    peer_port="$(peer_warp_port)" || return 1
-    if [[ -n "$peer_port" && "$peer_port" == "$((10#$WARP_PROXY_PORT))" ]]; then
-      warp_pid="$(systemctl show warp-svc -p MainPID --value 2>/dev/null || true)"
-    fi
-  fi
   while IFS= read -r port; do
     [[ ! -v 'previous_ports[$port]' ]] || continue
-    if [[ "$port" == "$peer_port" && "$warp_pid" =~ ^[1-9][0-9]*$ ]] &&
-      ss -lntpH "sport = :${port}" | awk -v pid="pid=${warp_pid}," 'index($0,pid) {found=1} END {exit !found}'; then
-      continue
-    fi
     listeners="$(ss -lntH "sport = :${port}")" || { red "无法检查监听端口 ${port}."; return 1; }
     [[ -z "$listeners" ]] || { red "配置所需的本地端口已被占用: ${port}"; return 1; }
   done < <(
     printf '%s\n' "$((10#$ORIGIN_PORT))"
-    if [[ "$WARP_ENABLED" == 1 ]]; then printf '%s\n' "$((10#$WARP_PROXY_PORT))"; fi
     awk -F'|' '{print $4+0}' "$NODES_CONFIG"
   )
 }
@@ -3424,21 +3424,22 @@ apply_runtime_config() {
   local argo_unit="/etc/systemd/system/${ARGO_SERVICE}.service"
   local timer_unit="/etc/systemd/system/${TRAFFIC_TIMER}.timer"
   [[ -n "$snapshot" && -d "$snapshot" ]] || die "缺少配置事务快照."
+  [[ "${UI_AFTER_INPUT:-0}" != 1 ]] || after_menu_selection
   info "应用配置"
   if [[ -n "$warp_mode" ]]; then
     old_warp_port="$(
       ENV_FILE="$snapshot/${ENV_FILE##*/}"
       load_env
-      [[ "$(warp_status)" != "已启用 · 运行中"* ]] || printf '%s' "$WARP_PROXY_PORT"
+      if [[ "$WARP_ENABLED" == 1 ]] && warp_proxy_listening; then printf '%s' "$WARP_PROXY_PORT"; fi
     )"
   fi
   if (write_xray_config && check_changed_listeners "$snapshot" &&
     save_env && write_nginx_config && write_services && generate_nodes); then
     applied=1
-    if [[ -n "$warp_mode" && "$WARP_ENABLED" == 1 && "$(warp_status)" != "已启用 · 运行中"* ]]; then
+    if [[ -n "$warp_mode" && "$WARP_ENABLED" == 1 ]] && ! warp_proxy_listening; then
       warp_touched=1
       (configure_warp_proxy "$warp_mode") &&
-        [[ "$(warp_status)" == "已启用 · 运行中"* ]] || applied=0
+        warp_proxy_listening || applied=0
     fi
     for file in "$core_unit" "$argo_unit" "/etc/systemd/system/${TRAFFIC_SERVICE}.service" "$timer_unit"; do
       if ! cmp -s -- "$file" "$snapshot/${file##*/}"; then units_changed=1; fi
@@ -3499,7 +3500,7 @@ apply_runtime_config() {
   if ((warp_touched)) && [[ -n "$old_warp_port" ]]; then
     (
       WARP_ENABLED=1 WARP_PROXY_PORT="$old_warp_port"
-      configure_warp_proxy auto && [[ "$(warp_status)" == "已启用 · 运行中"* ]]
+      configure_warp_proxy auto && warp_proxy_listening
     ) || restore_failed=1
   fi
   if ((units_changed)); then systemctl daemon-reload || restore_failed=1; fi
@@ -3521,27 +3522,35 @@ apply_runtime_config() {
 
 list_node_profiles() {
   local tag protocol path port socks outbound
-  local tag_width=13 protocol_width=8 path_width=14 width tag_rule path_rule
+  local tag_width=13 protocol_width=8 path_width=14 width tag_rule path_rule policy outbound_width=18 outbound_rule index=0
+  local -a outbounds=()
   detect_public_ips
   while IFS='|' read -r tag protocol path port socks || [[ -n "$tag" ]]; do
     width="$(display_width "$tag")"; ((width <= tag_width)) || tag_width="$width"
     width="$(display_width "$path")"; ((width <= path_width)) || path_width="$width"
+    outbound="$(node_outbound_value "$socks")"
+    printf -v outbound '%-6s · %s' "${outbound%% · *}" "${outbound#* · }"
+    outbounds+=("$outbound")
+    width="$(display_width "$outbound")"; ((width <= outbound_width)) || outbound_width="$width"
   done <"$NODES_CONFIG"
   UI_TIGHT_SECTION=1
   subsection "节点列表"
   printf '%s%s' "$C_BOLD" "$C_BRIGHT_CYAN"
   pad_right "$(ui_text '标签')" "$tag_width"; printf '  '; pad_right "$(ui_text '协议')" "$protocol_width"; printf '  '; pad_right "$(ui_text '传输路径')" "$path_width"
-  printf '  '; pad_right "$(ui_text '端口')" 5; printf '  %s%s\n' "$(ui_text 出站)" "$C_RESET"
+  printf '  '; pad_right "$(ui_text '端口')" 5; printf '  '; pad_right "$(ui_text 出站)" "$outbound_width"; printf '  WARP%s\n' "$C_RESET"
   printf -v tag_rule '%*s' "$tag_width" ''
   printf -v path_rule '%*s' "$path_width" ''
-  printf '%s%s  --------  %s  -----  ------------------%s\n' "$C_DIM" "${tag_rule// /-}" "${path_rule// /-}" "$C_RESET"
+  printf -v outbound_rule '%*s' "$outbound_width" ''
+  printf '%s%s  --------  %s  -----  %s  ----%s\n' "$C_DIM" "${tag_rule// /-}" "${path_rule// /-}" "${outbound_rule// /-}" "$C_RESET"
   while IFS='|' read -r tag protocol path port socks || [[ -n "$tag" ]]; do
     printf '%s' "$C_BRIGHT_WHITE"; pad_right "$tag" "$tag_width"; printf '%s  %s' "$C_RESET" "$C_BRIGHT_BLUE"
     pad_right "$(protocol_label "$protocol")" "$protocol_width"; printf '%s  %s' "$C_RESET" "$C_BRIGHT_WHITE"; pad_right "$path" "$path_width"
     printf '%s  %s' "$C_RESET" "$C_BRIGHT_MAGENTA"; pad_right "$port" 5; printf '%s  %s' "$C_RESET" "$C_BRIGHT_MAGENTA"
-    outbound="$(node_outbound_value "$socks")"
-    pad_right "${outbound%% · *}" 6
-    printf ' · %s%s\n' "${outbound#* · }" "$C_RESET"
+    pad_right "${outbounds[index]}" "$outbound_width"
+    index=$((index + 1))
+    policy="$(node_warp_rule "$tag")" || return 1
+    if [[ -n "$policy" ]]; then policy="独立"; else policy="全局"; fi
+    printf '%s  %s\n' "$C_RESET" "$(ui_text "$policy")"
   done <"$NODES_CONFIG"
 }
 
@@ -3726,8 +3735,13 @@ edit_node_profile() {
 }
 
 
-configure_warp_rules() {
+is_warp_keyword() {
+  [[ "${1,,}" =~ ^[[:space:]]*$2[[:space:]]*$ ]]
+}
+
+edit_warp_rules() {
   local name title label add_prompt delete_prompt normalizer missing empty input normalized current result rule
+  local node_tag="${3:-}" node_domains="${4:-}"
   local -a rules
   case "$1" in
     domains)
@@ -3743,9 +3757,14 @@ configure_warp_rules() {
       missing="当前没有 geosite 分类."; empty="geosite 分类不能为空."
       ;;
   esac
+  [[ "$WARP_ENABLED" == 1 ]] || die "请先启用 WARP 分流."
   local -n configured="$2"
   current="$("$normalizer" "$configured")" || return 1
-  brand "${PROJECT_NAME} · ${title}" default
+  if [[ -n "$node_tag" ]]; then
+    brand "$title" default "$node_tag"
+  else
+    brand "${PROJECT_NAME} · $title" default
+  fi
   subsection "当前规则"
   key_value "$name" "${current:-无}"
   section "规则操作"
@@ -3756,19 +3775,32 @@ configure_warp_rules() {
   read_choice "请选择: "
   case "$REPLY" in
     1)
-      [[ "$WARP_ENABLED" == 1 ]] || die "请先启用 WARP 分流."
       if [[ "$1" == geosites ]]; then
+        [[ "$node_domains" != all ]] || die "请先从域名规则删除 all."
         menu_hint_link "geosite url" "https://xtls.github.io/en/tools/geofileviewer.html"
+      elif [[ -n "$node_tag" ]]; then
+        menu_hint "All 匹配全部目标网站，None 取消."
       fi
-      read_input "$add_prompt" input
-      normalized="$("$normalizer" "$input")"
+      read_input "$add_prompt" input || return 1
+      if [[ -n "$node_tag" && "$1" == domains ]]; then
+        if is_warp_keyword "$input" all; then configured=all; return 0; fi
+        if is_warp_keyword "$input" none; then
+          if [[ "$current" == all ]]; then configured=""; fi
+          return 0
+        fi
+        [[ "$node_domains" != all ]] || die "请先从域名规则删除 all."
+      fi
+      normalized="$("$normalizer" "$input")" || return 1
       [[ -n "$normalized" ]] || die "$empty"
-      result="$("$normalizer" "${current},${normalized}")"
+      result="$("$normalizer" "${current},${normalized}")" || return 1
       ;;
     2)
-      [[ "$WARP_ENABLED" == 1 && -n "$current" ]] || die "$missing"
-      read_input "$delete_prompt" input
-      normalized="$("$normalizer" "$input")"
+      [[ -n "$current" ]] || die "$missing"
+      read_input "$delete_prompt" input || return 1
+      if [[ -n "$node_tag" && "$1" == domains && "$current" == all ]] && is_warp_keyword "$input" none; then
+        input=all
+      fi
+      normalized="$("$normalizer" "$input")" || return 1
       [[ -n "$normalized" ]] || die "${label}不能为空."
       [[ "$normalized" != *,* ]] || die "每次只能删除一个${label}."
       [[ ",$current," == *",$normalized,"* ]] || die "未找到${label}: ${normalized}"
@@ -3778,10 +3810,19 @@ configure_warp_rules() {
         [[ "$rule" == "$normalized" ]] || result+="${result:+,}${rule}"
       done
       ;;
+    0) exit 0 ;;
     *) die "无效选项: ${REPLY:-空}(请输入 0, 1 或 2)" ;;
   esac
-  begin_config_change
   configured="$result"
+}
+
+configure_warp_rules() {
+  local -n global_rules="$2"
+  local edited_rules="$global_rules"
+  edit_warp_rules "$1" edited_rules || return 1
+  [[ "$edited_rules" != "$global_rules" ]] || return 0
+  begin_config_change
+  global_rules="$edited_rules"
   apply_runtime_config
 }
 
@@ -3825,11 +3866,40 @@ validate_shared_warp_port() {
   fi
 }
 
+check_warp_proxy_port() {
+  local port="$((10#$WARP_PROXY_PORT))" mode="${1:-available}" listeners warp_pid
+  if ! listeners="$(ss -lntpH "sport = :${port}" 2>/dev/null)"; then
+    [[ "$mode" == ready ]] || red "无法检查监听端口 ${port}."
+    return 1
+  fi
+  if [[ -z "$listeners" ]]; then
+    [[ "$mode" == available ]]
+    return
+  fi
+  warp_pid="$(systemctl show warp-svc -p MainPID --value 2>/dev/null || true)"
+  if [[ "$warp_pid" =~ ^[1-9][0-9]*$ ]] && awk -v pid="pid=${warp_pid}," -v endpoint="127.0.0.1:$port" -v mode="$mode" '
+    {
+      if ($4 == endpoint) loopback = 1
+      if (!gsub(pid, "") || /pid=[0-9]+,/) foreign = 1
+    }
+    END {exit (foreign || (mode == "ready" && !loopback))}
+  ' <<<"$listeners"; then
+    return 0
+  fi
+  [[ "$mode" == ready ]] || red "配置所需的本地端口已被占用: ${port}"
+  return 1
+}
+
+warp_proxy_listening() {
+  systemctl is-active --quiet warp-svc 2>/dev/null && check_warp_proxy_port ready
+}
+
 configure_warp_proxy() {
   local mode="${1:-prompt}" attempt
   [[ "$WARP_ENABLED" == 1 ]] || return 0
   validate_shared_warp_port || return 1
-  [[ "$(warp_status)" != "已启用 · 运行中"* ]] || return 0
+  warp_proxy_listening && return 0
+  check_warp_proxy_port || return 1
   install_cloudflare_warp "$mode"
   systemctl enable --now warp-svc >/dev/null 2>&1 || die "无法启动 warp-svc."
   for attempt in {1..20}; do
@@ -3843,84 +3913,124 @@ configure_warp_proxy() {
     warp-cli --accept-tos connect >/dev/null ||
     die "无法把 WARP 客户端切换到本地代理模式."
   for attempt in {1..20}; do
-    [[ "$(warp_status)" == "已启用 · 运行中"* ]] && return 0
+    warp_proxy_listening && return 0
     sleep 0.5
   done
   die "WARP SOCKS5 未就绪."
 }
 
-configure_warp_egress() {
-  local choice family
-  brand "${PROJECT_NAME} · WARP 出口" default
-  key_value "当前出口" "warp-${WARP_IP_FAMILY/ipv/IPv}"
+select_warp_egress() {
+  local -n selected_family="$1"
+  if [[ -n "${2:-}" ]]; then
+    brand "WARP 出口" default "$2"
+  else
+    brand "${PROJECT_NAME} · WARP 出口" default
+  fi
+  key_value "当前出口" "warp-${selected_family/ipv/IPv}"
   section "出口选择"
   menu_item 1 "warp-IPv4"
   menu_item 2 "warp-IPv6"
   menu_item 0 "退出脚本"
   ui_line
-  read_choice "请选择 [默认]: "; choice="$REPLY"
-  [[ -n "$choice" ]] || return 0
-  case "$choice" in
-    1) family=ipv4 ;;
-    2) family=ipv6 ;;
+  read_input "请选择 [默认]: " REPLY || exit 0
+  if [[ "$REPLY" =~ ^[0-9]+$ ]]; then after_menu_selection; fi
+  case "$REPLY" in
+    "") ;;
+    1) selected_family=ipv4 ;;
+    2) selected_family=ipv6 ;;
     *) die "WARP 出口选项无效." ;;
   esac
+}
+
+configure_warp_egress() {
+  local family="$WARP_IP_FAMILY"
+  [[ "$WARP_ENABLED" == 1 ]] || die "请先启用 WARP 分流."
+  select_warp_egress family || return 1
+  [[ -n "$REPLY" ]] || return 0
   begin_config_change
   WARP_IP_FAMILY="$family"
   apply_runtime_config "WARP 出口已更新"
 }
 
+read_warp_egress() {
+  local -n configured_family="$1"
+  local input
+  read_input "WARP 出口 [warp-IPv4 / warp-IPv6; 默认 warp-IPv4]: " input || return 1
+  case "${input,,}" in
+    ""|warp-ipv4) configured_family=ipv4 ;;
+    warp-ipv6) configured_family=ipv6 ;;
+    *) die "WARP 出口选项无效." ;;
+  esac
+}
+
 configure_node_warp() {
-  local tag policy choice family="$WARP_IP_FAMILY" domains="" geosites=""
+  local tag policy updated="" family domains geosites input choice
+  [[ "$WARP_ENABLED" == 1 ]] || die "请先启用 WARP 分流."
   brand "${PROJECT_NAME} · 节点 WARP 设置" default
-  validate_nodes_config
-  list_node_profiles
-  read_input "节点标签: " tag
+  validate_nodes_config || return 1
+  list_node_profiles || return 1
+  section "选择节点"
+  read_input "节点标签: " tag || return 0
   [[ -n "$tag" ]] || return 0
   ARGO_NODE_TAG="$tag" awk -F'|' '$1 == ENVIRON["ARGO_NODE_TAG"] {found=1} END {exit !found}' "$NODES_CONFIG" ||
     die "未找到节点: ${tag}"
   policy="$(node_warp_rule "$tag")" || return 1
-  if [[ -n "$policy" ]]; then
+  after_menu_selection
+  brand "WARP 配置" default "$tag"
+  if [[ -z "$policy" ]]; then
+    section "设置独立规则"
+    menu_hint "逗号分隔"
+    menu_hint "All 匹配全部目标网站，None 取消."
+    read_input "域名规则 [默认]: " input || return 0
+    domains="$input"
+    if is_warp_keyword "$domains" all; then domains=all
+    elif is_warp_keyword "$domains" none; then domains=""; fi
+    menu_hint "逗号分隔"
+    menu_hint_link "geosite url" "https://xtls.github.io/en/tools/geofileviewer.html"
+    read_input "geosite 规则 [默认]: " input || return 0
+    geosites="$input"
+    read_warp_egress family || return 0
+    updated="$(normalize_node_warp_rule "$family" "$domains" "$geosites")" || return 1
+  else
     IFS=: read -r family domains geosites <<<"$policy"
+    subsection "当前配置"
+    field_label "节点标签"
+    field_text "$tag" "$C_BRIGHT_WHITE"
+    key_value "WARP 状态" "独立"
     key_value "域名规则" "${domains:-无}"
     key_value "geosite 规则" "${geosites:-无}"
     key_value "WARP 出口" "warp-${family/ipv/IPv}"
-  else
-    key_value "WARP" "使用全局设置"
+    section "分流规则"
+    menu_item 1 "域名规则"
+    menu_item 2 "geosite 规则"
+    menu_item 3 "WARP 出口"
+    menu_item 4 "恢复全局设置"
+    menu_item 0 "退出脚本"
+    ui_line
+    read_choice "请选择: "; choice="$REPLY"
+    case "$choice" in
+      1)
+        edit_warp_rules domains domains "$tag" "$domains" || return 1
+        [[ "$domains" != all ]] || geosites=""
+        ;;
+      2) edit_warp_rules geosites geosites "$tag" "$domains" || return 1 ;;
+      3) select_warp_egress family "$tag" || return 1 ;;
+      4) ;;
+      0) exit 0 ;;
+      *) die "无效选项: ${choice:-空}(请输入 0 到 4)" ;;
+    esac
+    if [[ "$choice" != 4 ]]; then
+      updated="$(normalize_node_warp_rule "$family" "$domains" "$geosites")" || return 1
+    fi
+    [[ "$updated" != "$policy" ]] || return 0
   fi
-  menu_item 1 "设置独立规则"
-  menu_item 2 "恢复全局设置"
-  menu_item 0 "退出脚本"
-  ui_line
-  read_choice "请选择: "; choice="$REPLY"
-  case "$choice" in
-    1)
-      menu_hint "逗号分隔；单独输入 all 匹配所有目标；输入 - 清空当前字段."
-      read_input "域名规则 [默认]: " choice
-      domains="${choice:-$domains}"
-      [[ "$domains" != - ]] || domains=""
-      if [[ "${domains,,}" == all ]]; then
-        geosites=""
-      else
-        read_input "geosite 规则 [默认]: " choice
-        geosites="${choice:-$geosites}"
-        [[ "$geosites" != - ]] || geosites=""
-      fi
-      read_input "WARP 地址族 [${family^^}]: " choice
-      policy="$(normalize_node_warp_rule "${choice:-$family}" "$domains" "$geosites")" || return 1
-      ;;
-    2) [[ -n "$policy" ]] || return 0; policy="" ;;
-    0) exit 0 ;;
-    *) die "无效选项: ${choice:-空}" ;;
-  esac
   begin_config_change
-  set_node_warp_rule "$tag" "$policy" || return 1
+  set_node_warp_rule "$tag" "$updated" || return 1
   apply_runtime_config
 }
 
-
 configure_warp() {
-  local default_port port targets categories answer
+  local default_port port targets categories answer family
   brand "${PROJECT_NAME} · WARP 分流" default
   subsection "当前状态"
   state_value "WARP" "$(warp_status)"
@@ -3948,6 +4058,7 @@ configure_warp() {
       key_value "SOCKS5 端口" "$WARP_PROXY_PORT"
       key_value "域名规则" "${WARP_DOMAINS:-无}"
       key_value "geosite 规则" "${WARP_GEOSITES:-无}"
+      key_value "WARP 出口" "warp-${WARP_IP_FAMILY/ipv/IPv}"
       section "修改配置"
       default_port="$(peer_warp_port)" || return 1
       default_port="${default_port:-$WARP_PROXY_PORT}"
@@ -3969,11 +4080,14 @@ configure_warp() {
       if [[ -n "$categories" && ! -s "$BIN_DIR/geosite.dat" ]]; then
         die "缺少 Xray geosite.dat, 请先运行 agx -v 更新组件."
       fi
-      WARP_ENABLED=1; WARP_PROXY_PORT="$port"; WARP_DOMAINS="$targets"; WARP_GEOSITES="$categories"
+      read_warp_egress family || return 0
       begin_config_change
+      WARP_ENABLED=1; WARP_PROXY_PORT="$port"; WARP_DOMAINS="$targets"; WARP_GEOSITES="$categories"
+      WARP_IP_FAMILY="$family"
       apply_runtime_config "配置已生效" prompt
       ;;
     2)
+      [[ "$WARP_ENABLED" == 1 ]] || die "请先启用 WARP 分流."
       menu_hint "停用后将清空 WARP 域名和 geosite 规则."
       read_input "确认停用 WARP 分流? [y/N]: " answer
       is_confirmed "$answer" || { yellow "已取消修改 · 配置未变更"; return 0; }
@@ -3983,10 +4097,7 @@ configure_warp() {
       ;;
     3) configure_warp_rules domains WARP_DOMAINS ;;
     4) configure_warp_rules geosites WARP_GEOSITES ;;
-    5)
-      [[ "$WARP_ENABLED" == 1 ]] || die "请先启用 WARP 分流."
-      configure_warp_egress
-      ;;
+    5) configure_warp_egress ;;
     6) configure_node_warp ;;
     *) die "无效选项: ${REPLY:-空}(请输入 0 到 6)" ;;
   esac
@@ -4003,8 +4114,8 @@ configure_node_egress() {
 
   brand "${PROJECT_NAME} · 节点落地 IP" back
   subsection "公网出口检测"
-  ip_value "VPS IPv4" "${ipv4_ip:-未通过 GeoJS 确认}"
-  ip_value "VPS IPv6" "${ipv6_ip:-None}"
+  ip_value "VPS IPv4" "${ipv4_ip:-$(public_ip_missing 4)}"
+  ip_value "VPS IPv6" "${ipv6_ip:-$(public_ip_missing 6)}"
   if [[ -n "$ipv4_details" && -n "$ipv6_details" ]]; then
     section "选择 direct 出站地址族"
     case "$old_family" in
@@ -4158,10 +4269,10 @@ manage_config() {
   section "路由分流"
   menu_item 9 "WARP 分流"
   section "配置维护"
-  menu_item 11 "配置导入"
+  menu_item 10 "配置导入"
   section "网络出站"
-  menu_item 12 "节点落地 IP"
-  menu_item 13 "客户端指纹"
+  menu_item 11 "节点落地 IP"
+  menu_item 12 "客户端指纹"
   menu_item 0 "退出脚本"
   ui_line
   read_choice "请选择: "; choice="$REPLY"
@@ -4215,10 +4326,10 @@ manage_config() {
     7) edit_node_profile ;;
     8) delete_node_profile ;;
     9) configure_warp; return ;;
-    12) configure_node_egress; return ;;
-    13) configure_client_fingerprint ;;
-    11) import_configuration; return ;;
-    *) die "无效选项: ${choice:-空}(请输入 0 到 13)" ;;
+    10) import_configuration; return ;;
+    11) configure_node_egress; return ;;
+    12) configure_client_fingerprint ;;
+    *) die "无效选项: ${choice:-空}(请输入 0 到 12)" ;;
   esac
 }
 
