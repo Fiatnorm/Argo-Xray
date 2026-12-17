@@ -30,7 +30,7 @@ Argo-Xray 用于在 Debian 或 Ubuntu 上部署和管理 Cloudflare Tunnel 节�
 
 ### 使用配置文件
 
-复制[配置示例](argo-xray.env.example)，填写 `ARGO_DOMAIN` 和 `ARGO_TOKEN`，将文件权限设为 `600`。首次安装时删除示例中的 `UUID` 行即可自动生成 UUID。已安装实例可以只导入要修改的字段。
+复制 [配置示例](argo-xray.env.example)，填写 `ARGO_DOMAIN` 和 `ARGO_TOKEN`，将文件权限设为 `600`。首次安装时删除示例中的 `UUID` 行即可自动生成 UUID。已安装实例可以只导入要修改的字段。
 
 ```bash
 bash argo-xray.sh -i -f /path/to/argo-xray.env
