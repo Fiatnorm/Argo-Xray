@@ -157,4 +157,4 @@ IPv6 代理主机使用方括号，例如 `socks5://user:pass@[2001:db8::1]:1080
 
 ## 致谢
 
-感谢 SBA 和 ArgoX 为实现与行为对照提供参考。 [SBA](https://github.com/fscarmen/sba) · [ArgoX](https://github.com/fscarmen/ArgoX)
+感谢 [SBA](https://github.com/fscarmen/sba) 和 [ArgoX](https://github.com/fscarmen/ArgoX) 为实现与行为对照提供参考。
