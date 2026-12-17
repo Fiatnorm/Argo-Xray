@@ -2,54 +2,35 @@
 
 ## 项目边界
 
-本仓库是单内核 `Argo-Xray`。入口固定为 `argo-xray.sh`，运行时只允许安装 Xray 与 cloudflared，不得重新加入 Sing-box 服务端核心、Sing-box 服务端配置或核心切换。
+- `argo-xray.sh` 是唯一入口。Xray 是唯一服务端核心，隧道使用 cloudflared。保留 Sing-box 客户端订阅格式，禁止引入 Sing-box 服务端安装、配置或核心切换。
+- 使用 AGX 独立命名空间。管理命令为 `agx`、`AGX`，项目目录为 `/etc/argo-xray`，主要配置为 `config/argo-xray.env`、`config/nodes.conf`、`config/xray.json`。Nginx 配置为 `/etc/nginx/conf.d/argo-xray.conf`，systemd 单元使用 `argo-xray-core`、`argo-xray-tunnel`、`argo-xray-traffic`。管理操作仅处理本项目拥有的文件、服务和命令。
+- `reference/ArgoX/` 为只读参考，只有任务明确要求更新参考版本时才可修改。
 
-`reference/ArgoX/` 是只读参考树，除非任务明确要求更新参考版本，否则不得修改、删除或提交其内容。
+## 功能约定
 
-## 固定命名
-
-- 项目标识：`AGX`
-- 管理命令：`agx`、`AGX`
-- 工作目录：`/etc/argo-xray`
-- 配置：`/etc/argo-xray/config/argo-xray.env`
-- 核心配置：`/etc/argo-xray/config/xray.json`
-- Nginx：`/etc/nginx/conf.d/argo-xray.conf`
-- 服务：`argo-xray-core`、`argo-xray-tunnel`、`argo-xray-traffic`
-- 仓库：`Fiatnorm/Argo-Xray`
-
-保留 AGX 的独立命名空间。不得复用 Argo-Singbox 的目录、服务或命令。
-
-## 功能合同
-
-- 支持 VLESS、VMess、Trojan WS、VLESS XHTTP、Shadowsocks WS。
-- `nodes.conf` 固定为 `标签|协议|路径|端口|节点出站`，五字段均由同一生成流程消费。
-- 保留原始、Base64、Clash/Mihomo、Sing-box、自适应订阅；Sing-box 订阅是客户端输出格式，不代表安装 Sing-box 服务端核心。
-- 支持每节点 HTTP CONNECT / SOCKS5 URL 和 IPv4 / IPv6 直连。代理采用 `http://user:pass@host:port` 或 `socks5://user:pass@host:port`。保持 `WARP 域名/geosite → 节点出站 → 全局直连` 顺序。
-- 保留 Xray StatsService + SQLite 长期计数，查询必须使用当前 Xray 二进制的 `api statsquery`。
-- 保留安装、更新、诊断、备份恢复、卸载及 64 列中英双语终端 UI；唯一删除的原双内核功能是核心切换。
-- 备份恢复只接受 AGX 节点归档。管理操作仅处理本项目拥有的文件、服务与命令。
-
-- 公开单字母参数及安装时的配置文件选项支持大小写，示例为 `agx -x`、`AGX -X` 和 `AGX -I -F 文件`。WARP SOCKS5 默认端口为 `40000`，同机启用时共享官方监听。
+- 保留 VLESS、VMess、Trojan 和 Shadowsocks WS，以及 VLESS XHTTP。订阅提供原始、Base64、Clash/Mihomo、Sing-box 和自适应格式。Shadowsocks 订阅保持禁用多路复用，原始和 Sing-box 用 `mux=0`，Clash/Mihomo 用 `mux: false`。
+- `nodes.conf` 固定使用 `标签|协议|路径|端口|节点出站`，五字段由同一生成流程消费。出站按 WARP 域名/geosite → 节点出站 → 全局直连应用。节点可指定 IPv4/IPv6 直连或 `http://user:pass@host:port`、`socks5://user:pass@host:port`。WARP SOCKS5 默认 `40000`，同机启用时共用官方监听并保护共享端口。
+- 流量用当前 Xray 二进制的 `api statsquery` 查询 StatsService，累计增量写入 SQLite。备份恢复只接受 AGX 节点归档。
+- 保留安装、更新、诊断、备份恢复、卸载和 64 列中英双语终端。公开命令和单字母选项支持大小写，包括 `AGX -I -F 文件`。界面约定见 [TERMINAL_UI_DESIGN.md](TERMINAL_UI_DESIGN.md)。
 
 ## 安全与发布
 
-- 保持 `set -Eeuo pipefail`、LF 行尾、变量正确引用、`mktemp` 临时文件、配置 `600`、`config/data` 为 `700`、`subscriptions` 为 `755`。
-- Token、UUID、域名、端口、节点与备份归档继续执行原有严格校验。
-- 下载遵循超时、重试、反代与 GitHub SHA256 校验。
-- 修改脚本时同步 `VERSION`、README、终端设计稿和 `argo-xray.sh.sha256`。
-- 版本号与本地 Git 标签统一使用 `YYYY.MM.DD.NN`，同一天从 `01` 开始递增。
-- 公开下载和在线安装使用 GitHub 的 `main` 分支。测试用 R2Gate 使用独立的 `argo-xray.sh` 和 `argo-xray.sh.sha256` 对象键。
-- 未经用户明确要求，不提交、推送、建仓或发布。
+- 保持 `set -Eeuo pipefail`、LF、变量正确引用和 `mktemp` 临时文件。配置文件权限为 `600`，`config/` 和 `data/` 为 `700`，`subscriptions/` 为 `755`。
+- 保留 Token、UUID、域名、端口、节点、代理 URL 和备份归档的严格校验。下载保留超时、重试、反代和 GitHub SHA-256 校验。
+- 修改脚本时同步 `VERSION`、README、终端设计稿及 `argo-xray.sh.sha256`。版本和本地 Git 标签按 `YYYY.MM.DD.NN` 编号，每天从 `01` 开始。
+- 公共下载和在线安装指向 `Fiatnorm/Argo-Xray` 的 `main` 分支。R2Gate 测试用 `argo-xray.sh` 和 `argo-xray.sh.sha256` 两个独立对象键。提交、推送、建仓或发布须有用户明确授权。
 
-## 最低验证
+## 验证
+
+变更脚本时执行以下检查。运行测试需 Bash 和 jq。
 
 ```bash
 bash -n argo-xray.sh
 sha256sum -c argo-xray.sh.sha256
 git diff --check
 if grep -n $'\r' argo-xray.sh; then exit 1; fi
+bash tests/cli-shortcuts-smoke.sh
+bash tests/node-warp-smoke.sh
 ```
 
-还必须检查：脚本不存在 Sing-box 服务端配置/安装/切换代码；双语可切换；代理 URL 校验严格；WARP 分类和出站地址族按优先级生成；非 TTY、`TERM=dumb`、`NO_COLOR` 无 ANSI；生成 JSON 可解析；五类节点及三类订阅中的 Shadowsocks `mux=0` 约束保持。
-
-没有真实 VPS 时，不得宣称 systemd、Nginx、Xray、Cloudflare 或公网 WS/XHTTP 已端到端通过。
+按改动验证双语切换、非 TTY / `TERM=dumb` / `NO_COLOR` 无 ANSI、严格代理 URL 校验、WARP 与地址族优先级、生成 JSON 可解析、五种节点及 Shadowsocks 订阅约束，并检查服务端仍为单核心。只有在真实 VPS 验证后，才可宣称 systemd、Nginx、Xray、Cloudflare 或公网 WS/XHTTP 已端到端通过。
