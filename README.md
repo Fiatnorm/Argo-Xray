@@ -1,4 +1,4 @@
-# Argo-Xray · AGX v2026.12.17.07
+# Argo-Xray · AGX v2026.12.18.01
 
 Argo-Xray 用于在 Debian 或 Ubuntu 上部署和管理 Cloudflare Tunnel 节点。脚本安装 Xray 和 cloudflared，通过 Nginx 回源。运行 `agx` 即可管理节点、订阅和服务。
 
