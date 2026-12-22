@@ -26,7 +26,7 @@ Argo-Xray 用于在 Debian 或 Ubuntu 上部署和管理 Cloudflare Tunnel 节�
      bash argo-xray.sh -i
    ```
 
-3. 选择「1 本地安装」，输入 Tunnel Token 和公开主机名。UUID 可使用自动生成的值，优选入口默认 `www.wto.org:443`，回源端口默认 `8080`。安装完成后运行 `agx -x` 检查服务，再运行 `agx -n` 获取订阅。
+3. 选择「1 本地安装」，输入 Tunnel Token 和公开主机名。UUID 可使用自动生成的值，优选入口默认 `saas.sin.fan:443`，回源端口默认 `8080`。安装完成后运行 `agx -x` 检查服务，再运行 `agx -n` 获取订阅。
 
 ### 使用配置文件
 

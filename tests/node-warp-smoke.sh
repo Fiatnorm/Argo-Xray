@@ -17,7 +17,7 @@ ensure_project_layout
 mkdir -p "$BIN_DIR"
 OUTBOUND_IP_FAMILY=ipv4
 load_env
-[[ "$SERVER:$SERVER_PORT:$ORIGIN_PORT:$WARP_PROXY_PORT" == www.wto.org:443:8080:40000 ]]
+[[ "$SERVER:$SERVER_PORT:$ORIGIN_PORT:$WARP_PROXY_PORT" == saas.sin.fan:443:8080:40000 ]]
 UUID=11111111-1111-4111-8111-111111111111 ARGO_DOMAIN=tunnel.example.com ARGO_TOKEN=test-token
 WARP_ENABLED=1 WARP_DOMAINS=example.com WARP_IP_FAMILY=ipv4
 UI_LANGUAGE=zh
@@ -29,6 +29,7 @@ prompt_install_values >"$stage/first-install" <<'EOF'
 
 EOF
 grep -Fq 'Argo 回源端口 [8080]' "$stage/first-install"
+grep -Fq '优选入口 [saas.sin.fan:443]' "$stage/first-install"
 ensure_nodes_config
 mkdir -p "$stage/argo-xray-nodes-backup" "$stage/argofusion-nodes-backup"
 cp "$NODES_CONFIG" "$stage/argo-xray-nodes-backup/nodes.conf"
@@ -37,6 +38,8 @@ tar -C "$stage" -czf "$stage/current.tar.gz" argo-xray-nodes-backup
 tar -C "$stage" -czf "$stage/foreign.tar.gz" argofusion-nodes-backup
 validate_backup_archive "$stage/current.tar.gz"
 if (validate_backup_archive "$stage/foreign.tar.gz" >/dev/null 2>&1); then exit 1; fi
+printf "%s\n" "SERVER=entry.example.com" "SERVER_PORT=8443" >"$ENV_FILE"
+load_env
 prompt_install_values >"$stage/reinstall" <<'EOF'
 
 
@@ -45,7 +48,8 @@ prompt_install_values >"$stage/reinstall" <<'EOF'
 9080
 EOF
 grep -Fq 'Argo 回源端口 [8080]' "$stage/reinstall"
-[[ "$ORIGIN_PORT" == 9080 ]]
+grep -Fq '优选入口 [entry.example.com:8443]' "$stage/reinstall"
+[[ "$ORIGIN_PORT" == 9080 && "$SERVER:$SERVER_PORT" == entry.example.com:8443 ]]
 ORIGIN_PORT=8080
 sed -i '/^AGX-Vm|/s#|$#|socks5://user:pass@127.0.0.1:50080#' "$NODES_CONFIG"
 if [[ -z "${XRAY_TEST_BINARY:-}" ]]; then
@@ -343,7 +347,7 @@ nginx() { :; }
 write_nginx_config
 [[ "$(grep -Fc 'add_header Profile-Title "base64:QXJnby1YcmF5";' "$NGINX_CONFIG")" == 5 ]]
 [[ "$(grep -Fc 'add_header Profile-Update-Interval 24;' "$NGINX_CONFIG")" == 5 ]]
-grep -Fq '<title>AGH Subscription</title>' "$SUBSCRIPTION_DIR/index.html"
+grep -Fq '<title>AGX Subscription</title>' "$SUBSCRIPTION_DIR/index.html"
 [[ "$(grep -o 'class="download file-qr"' "$SUBSCRIPTION_DIR/index.html" | wc -l)" == 5 ]]
 for route in raw auto base64 clash sing-box; do
   grep -Fq "location = /${UUID}/$route-qr.svg {" "$NGINX_CONFIG"
