@@ -336,9 +336,19 @@ done
 ) >"$stage/egress-hints"
 grep -Eq '^  • IPv4 出口 +192\.0\.2\.2$' "$stage/egress-hints"
 grep -Eq '^  • IPv6 出口 +2001:db8::2$' "$stage/egress-hints"
-write_subscription_panel() { :; }
-qrencode() { printf '<svg/>\n' >"$SUB_AUTO_QR_FILE"; }
+qrencode() { [[ "$3" == -o ]] && printf '<svg/>\n' >"$4"; }
 generate_nodes
+NGINX_CONFIG="$stage/argo-xray.conf"
+nginx() { :; }
+write_nginx_config
+[[ "$(grep -Fc 'add_header Profile-Title "base64:QXJnby1YcmF5";' "$NGINX_CONFIG")" == 5 ]]
+[[ "$(grep -Fc 'add_header Profile-Update-Interval 24;' "$NGINX_CONFIG")" == 5 ]]
+grep -Fq '<title>AGH Subscription</title>' "$SUBSCRIPTION_DIR/index.html"
+[[ "$(grep -o 'class="download file-qr"' "$SUBSCRIPTION_DIR/index.html" | wc -l)" == 5 ]]
+for route in raw auto base64 clash sing-box; do
+  grep -Fq "location = /${UUID}/$route-qr.svg {" "$NGINX_CONFIG"
+  grep -Fq '<svg' "$SUBSCRIPTION_DIR/subscription.$route.svg"
+done
 [[ $(wc -l <"$NODES_FILE") == 5 ]]
 jq empty "$SUB_SING_BOX_FILE"
 grep -Fq 'mux%3D0' "$NODES_FILE"

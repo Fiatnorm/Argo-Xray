@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-VERSION="2026.12.18.01"
+VERSION="2026.12.22.01"
 PROJECT_NAME="Argo-Xray"
 PROJECT_CODE="AGX"
 COMMAND_NAME="agx"
@@ -2004,10 +2004,9 @@ write_xray_config() (
 )
 
 subscription_index_rows() {
-  local route file modified size format filename download bytes_attribute
-  while IFS='|' read -r route file format filename; do
-    modified="$(LC_ALL=C date -r "$file" '+%d %b %Y %H:%M:%S')"
-    size="$(stat -c %s "$file")B"
+  local route file size format download bytes_attribute
+  while IFS='|' read -r route file format; do
+    size="$(stat -c %s "$file" 2>/dev/null || printf 0)"B
     bytes_attribute=" data-bytes=\"${size%B}\""
     if [[ "$route" == auto ]]; then
       format='<span data-adaptive="adaptive"></span>'
@@ -2016,24 +2015,24 @@ subscription_index_rows() {
     fi
     download="${route}.txt"
     case "$route" in clash) download=clash.yaml ;; sing-box) download=sing-box.json ;; esac
-    printf '<div class="row"><div class="file-cell"><span class="file"><span class="file-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.5h7l4 4V20H7Z"></path><path d="M14 3.5V8h4M10 12h5M10 15h5"></path></svg></span>%s</span></div><span class="format">%s</span><time class="date">%s</time><span class="size"%s>%s</span><button type="button" class="download file-copy" data-url="%s" data-file="%s"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V3H3v13h5"/></svg><span class="download-label" data-i18n="copy"></span></button><a class="download file-open" href="%s" data-file="%s"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 21H4V3h9l5 5v5M13 3v5h5"></path><path d="M21 16h-6v6M15 16l7 7"></path></svg><span class="download-label" data-i18n="openFile"></span></a><a class="download file-download" data-file="%s" href="%s" download="%s"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M5 17v4h14v-4"/></svg><span class="download-label" data-i18n="download"></span></a></div>' \
-      "$filename" "$format" "$modified" "$bytes_attribute" "$size" "$route" "$filename" "$route" "$filename" "$filename" "$route" "$download"
+    printf '<div class="row"><div class="file-cell"><span class="file"><span class="file-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.5h7l4 4V20H7Z"></path><path d="M14 3.5V8h4M10 12h5M10 15h5"></path></svg></span>%s</span></div><span class="format">%s</span><span class="size"%s>%s</span><button type="button" class="download file-qr" data-file="%s" title="QR" aria-label="QR %s"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v.01M17 17h3v3h-3zM14 20h.01"/></svg><span class="download-label">QR</span></button><button type="button" class="download file-copy" data-file="%s"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V3H3v13h5"/></svg><span class="download-label" data-i18n="copy"></span></button><a class="download file-open" href="%s" data-file="%s"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 21H4V3h9l5 5v5M13 3v5h5"></path><path d="M21 16h-6v6M15 16l7 7"></path></svg><span class="download-label" data-i18n="openFile"></span></a><a class="download file-download" data-file="%s" href="%s" download="%s"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M5 17v4h14v-4"/></svg><span class="download-label" data-i18n="download"></span></a></div>' \
+      "$route" "$format" "$bytes_attribute" "$size" "$route" "$route" "$route" "$route" "$route" "$route" "$route" "$download"
   done <<EOF
-raw|${SUB_FILE}|URI|raw
-auto|${SUB_BASE64_FILE}|Adaptive|auto
-base64|${SUB_BASE64_FILE}|Base64|base64
-clash|${SUB_CLASH_FILE}|YAML|clash
-sing-box|${SUB_SING_BOX_FILE}|JSON|sing-box
+raw|${SUB_FILE}|URI
+auto|${SUB_BASE64_FILE}|Adaptive
+base64|${SUB_BASE64_FILE}|Base64
+clash|${SUB_CLASH_FILE}|YAML
+sing-box|${SUB_SING_BOX_FILE}|JSON
 EOF
 }
 
 write_subscription_panel() (
-  local stage template language html title rows
+  local stage template language html rows modified modified_hidden
   stage="$(mktemp -d "${SUBSCRIPTION_DIR}/.panel.XXXXXX")" || return 1
   trap 'rm -rf -- "$stage"' EXIT
   template="$(cat <<'PANEL'
 <!doctype html>
-<html lang="@LANG@"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><base href="/@UUID@/"><title>@TITLE@</title><link rel="icon" type="image/svg+xml" href="logo-light.svg"><script>
+<html lang="@LANG@"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><base href="/@UUID@/"><title>AGH Subscription</title><link rel="icon" type="image/svg+xml" href="logo-light.svg"><script>
 const browserTheme = window.matchMedia('(prefers-color-scheme: dark)');
 function updateFavicon() {
   document.querySelector('link[rel="icon"]').href = browserTheme.matches ? 'logo-dark.svg' : 'logo-light.svg';
@@ -2043,73 +2042,255 @@ browserTheme.addEventListener('change', updateFavicon);
 function applyTheme(theme) { document.documentElement.dataset.theme = theme; }
 try { applyTheme(localStorage.getItem('axr-theme') === 'dark' ? 'dark' : 'light'); } catch {}
 </script><style>
-:root{color-scheme:light;font-family:"Roboto Flex",Roboto,"Noto Sans SC","Microsoft YaHei",sans-serif;--surface:#fefbff;--low:#f8f1f6;--high:#f2ecee;--ink:#1c1b1d;--muted:#4d4256;--outline:#e8e0e8;--primary:#6442d6;--container:#e8def8;--on-container:#340098;--on-primary:#fff;--success:#d5efde;--on-success:#174c32;--error:#ffdad6;--on-error:#93000a}
-:root[data-theme="dark"]{color-scheme:dark;--surface:#141218;--low:#1d1b20;--high:#2b2930;--ink:#e6e0e9;--muted:#cac4d0;--outline:#49454f;--primary:#d0bcff;--container:#4f378b;--on-container:#eaddff;--on-primary:#381e72;--success:#174c32;--on-success:#b8f2ce;--error:#93000a;--on-error:#ffdad6}
-*{box-sizing:border-box}body{margin:0;height:100dvh;background:var(--surface);color:var(--ink);font-size:14px;line-height:1.5;overflow:hidden}a{color:inherit;text-decoration:none}button{font:inherit;cursor:pointer}a:focus-visible,button:focus-visible{outline:3px solid var(--primary);outline-offset:2px}[hidden]{display:none!important}.topbar{height:64px;display:flex;align-items:center;justify-content:space-between;padding:0 24px;background:var(--low);border-bottom:1px solid var(--outline)}.brand{display:flex;gap:12px;align-items:center;font-size:22px;font-weight:700}.brand img{width:40px;height:40px}.chip{padding:8px 16px;border-radius:999px;background:var(--container);color:var(--on-container);font-size:13px;font-weight:750}.rail{position:fixed;inset:64px auto 0 0;width:88px;padding:12px 8px;background:var(--low);border-right:1px solid var(--outline);display:flex;flex-direction:column;gap:8px}.nav-item{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:64px;border-radius:22px;color:var(--muted);font-size:12px;font-weight:700}.nav-item.active{background:var(--container);color:var(--on-container)}.nav-item:hover{background:var(--high)}.nav-item.active:hover{background:var(--container)}.nav-item.license{margin-top:auto}svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.shell{margin-left:88px;height:calc(100dvh - 64px);padding:24px;display:grid;place-items:center}main{width:min(1120px,100%);height:100%;min-height:0;display:flex;flex-direction:column;justify-content:center;gap:16px}.view{min-height:0}.page-header{display:flex;justify-content:space-between;align-items:end;gap:16px;margin-bottom:16px}.eyebrow{margin:0 0 6px;color:var(--primary);font-size:12px;font-weight:800;letter-spacing:.12em}h1{margin:0;font-size:clamp(30px,4vw,44px);font-weight:520;line-height:1.1;letter-spacing:-.035em}h2{font-size:20px;font-weight:600;margin:0 0 8px}p{margin:0}.hero{display:flex;justify-content:space-between;align-items:center;gap:20px;padding:16px 24px;margin-bottom:16px;border-radius:24px;background:var(--container)}.hero p{color:var(--muted);width < 700px;font-size:14px;margin-bottom:12px}.button,.download{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:44px;padding:0 16px;border:0;border-radius:999px;background:var(--primary);color:var(--on-primary);font-size:12px;font-weight:760}.download{font-size:14px;background:var(--container);color:var(--on-container);min-width:44px}.qr{flex:none;width:120px;height:120px;background:white;border-radius:14px;padding:8px}.qr img{width:100%;height:100%}.files{overflow:hidden;border:1px solid var(--outline);border-radius:24px;background:var(--low)}.row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr)) repeat(3,112px);align-items:center;gap:12px;padding:0 16px;min-height:54px}.row+.row{border-top:1px solid var(--outline)}.head{min-height:40px;background:var(--high);color:var(--primary);font-size:14px;font-weight:800}.row>*{text-align:center;justify-self:center}.file-cell{justify-self:stretch;min-width:0}.file{font-size:16px;white-space:nowrap}.action-head svg{display:none}#recheck{font-size:14px}.row .download{width:112px;height:44px;padding:0 10px;flex-shrink:0}.file-open .download-label{display:inline}.check.error{background:var(--error);color:var(--on-error)}.check small{display:block;font-size:12px;overflow-wrap:anywhere}.file{display:grid;grid-template-columns:34px minmax(0,1fr);align-items:center;gap:8px;width:116px;max-width:100%;margin:auto;padding:0;font-weight:680;text-align:left}.file-icon{display:grid;place-items:center;width:34px;height:34px;border-radius:11px;background:var(--container);color:var(--on-container)}.file-icon svg{width:18px;height:18px}.format,.date,.size{font-size:13px;color:var(--muted)}.download svg{width:18px}.download-label{white-space:nowrap}.topbar-actions{display:flex;align-items:center;gap:12px}.theme-toggle{width:44px;height:44px;padding:0;display:grid;place-items:center;border:0;border-radius:50%;background:var(--container);color:var(--on-container)}.theme-toggle .sun{display:none}:root[data-theme="dark"] .theme-toggle .sun{display:block}:root[data-theme="dark"] .theme-toggle .moon{display:none}.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);padding:10px 18px;max-width:90vw;border-radius:14px;background:var(--ink);color:var(--surface);z-index:2;font-size:14px}.toast.error{background:var(--error);color:var(--on-error)}.status-card{border:1px solid var(--outline);background:var(--low);padding:24px;border-radius:24px}.status-card.ok{background:var(--success);color:var(--on-success)}.status-card.error{background:var(--error);color:var(--on-error)}.status-title{font-size:22px;font-weight:650;margin-bottom:8px}.checks{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:16px 0}.check{padding:8px;border-radius:12px;background:var(--high);font-size:16px;color:var(--ink)}.status-actions{display:flex;align-items:center;gap:16px}noscript{display:block;color:#93000a}
-@media(min-width:700px) and (min-height:650px){.head>[data-i18n="file"]{transform:translateX(-14px)}}
-@media(max-width:1100px), (height < 650px){.row{grid-template-columns:minmax(116px,1fr) minmax(57px,1fr) minmax(78px,1fr) minmax(55px,1fr) repeat(3,44px)}.row .download{padding:0;width:44px;min-width:44px}.download-label{display:none}.file-open .download-label{display:none}.head .action-head>span{display:none}.action-head svg{display:block}.shell{padding:20px}.checks{grid-template-columns:repeat(2,minmax(0,1fr))}}
+:root{color-scheme:light;font-family:"Roboto Flex",Roboto,"Segoe UI","PingFang SC","Noto Sans SC","Microsoft YaHei",sans-serif;--surface:#fef7ff;--low:#f7f2fa;--mid:#f3edf7;--high:#ece6f0;--highest:#e6e0e9;--ink:#1d1b20;--muted:#49454f;--outline:#cac4d0;--primary:#6750a4;--on-primary:#fff;--container:#eaddff;--on-container:#21005d;--success:#b6f2cc;--on-success:#002111;--success-accent:#286a48;--error:#f9dedc;--on-error:#410e0b;--error-accent:#b3261e;--warn:#ffdf90;--on-warn:#241a00;--warn-accent:#715c00;--info:#dbe9ff;--on-info:#0b3b75}
+:root[data-theme="dark"]{color-scheme:dark;--surface:#121218;--low:#191920;--mid:#202029;--high:#292832;--highest:#34323f;--ink:#e7e1ec;--muted:#c9c3d0;--outline:#494652;--primary:#cbc2ff;--on-primary:#332662;--container:#4c3f78;--on-container:#e7deff;--success:#143c2c;--on-success:#d6f6e4;--success-accent:#a9efca;--error:#5f1717;--on-error:#ffdad6;--error-accent:#ffb4ab;--warn:#4d4112;--on-warn:#ffe38a;--warn-accent:#f4d06f;--info:#1b385f;--on-info:#bdd9ff}
+*{box-sizing:border-box}
+html{min-width:320px;background:var(--surface);-webkit-text-size-adjust:100%;text-size-adjust:100%}
+body{margin:0;min-width:320px;min-height:100dvh;overflow-x:hidden;overflow-y:auto;background:var(--surface);color:var(--ink);font-size:15px;line-height:1.5;text-rendering:optimizeLegibility}
+a{color:inherit;text-decoration:none}
+button{font:inherit}
+button{cursor:pointer}
+a:focus-visible,button:focus-visible{outline:3px solid var(--primary);outline-offset:3px}
+[hidden]{display:none!important}
+.topbar{position:sticky;top:0;z-index:20;height:72px;display:flex;align-items:center;justify-content:space-between;padding:0 24px 0 18px;background:var(--low);border-bottom:1px solid var(--outline)}
+.brand{display:inline-flex;gap:12px;align-items:center;min-height:48px;font-size:22px;font-weight:700;letter-spacing:-.02em}
+.brand img{width:44px;height:44px;flex:0 0 auto;display:block}
+.brand .logo-dark,:root[data-theme="dark"] .brand .logo-light{display:none}
+:root[data-theme="dark"] .brand .logo-dark{display:block}
+.topbar-actions{display:flex;align-items:center;gap:12px}
+.chip{display:inline-flex;align-items:center;min-height:38px;padding:0 16px;border-radius:999px;background:var(--container);color:var(--on-container);font-size:13px;font-weight:750;white-space:nowrap}
+.rail{position:fixed;inset:72px auto 0 0;width:88px;padding:16px 8px;background:var(--low);border-right:1px solid var(--outline);display:flex;flex-direction:column;align-items:center;gap:8px;z-index:15}
+.nav-item{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;width:64px;min-height:64px;padding:7px 4px;border-radius:22px;color:var(--muted);font-size:12px;font-weight:700;border:0;background:transparent;transition:background-color .16s ease,color .16s ease,opacity .16s ease,transform .16s ease}
+.nav-item.active{background:var(--container);color:var(--on-container)}
+.nav-item:hover:not(.disabled):not(.active){background:var(--high);color:var(--ink)}
+.nav-item:active:not(.disabled){transform:scale(.97)}
+.nav-item.license{margin-top:auto}
+svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.nav-item svg{width:23px;height:23px}
+.shell{margin-left:88px;min-height:calc(100dvh - 72px);padding:32px 24px 48px;display:grid;place-items:center}
+main{width:min(1160px,100%);min-height:0;display:flex;flex-direction:column;justify-content:center;gap:20px}
+.view{min-height:0;animation:appear .24s ease-out}
+.page-header{display:flex;justify-content:space-between;align-items:end;gap:20px;margin-bottom:22px;flex-wrap:wrap}
+.eyebrow{margin:0 0 8px;color:var(--primary);font-size:12px;font-weight:800;letter-spacing:.12em;text-transform:uppercase}
+h1{margin:0;font-size:clamp(34px,4.4vw,52px);font-weight:520;line-height:1.06;letter-spacing:-.035em;text-wrap:balance}
+h2{font-size:21px;font-weight:620;letter-spacing:-.015em;margin:0 0 8px}
+p{margin:0}
+.button,.download{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-width:44px;min-height:44px;border:0;border-radius:999px;font-family:inherit;transition:box-shadow .16s ease,background-color .16s ease,filter .16s ease,transform .16s ease}
+.button{padding:0 22px;background:var(--primary);color:var(--on-primary);font-size:13.5px;font-weight:760}
+.download{padding:0 14px;background:var(--container);color:var(--on-container);font-size:12px;font-weight:760}
+.button:hover:not(:disabled){filter:brightness(1.06);transform:translateY(-1px)}
+.download:hover{box-shadow:0 4px 12px color-mix(in srgb,var(--primary) 24%,transparent);background:color-mix(in srgb,var(--container) 88%,var(--primary));transform:translateY(-1px)}
+.button:active:not(:disabled){transform:translateY(0) scale(.97)}
+.download:active{background:color-mix(in srgb,var(--container) 80%,var(--primary));transform:translateY(0) scale(.96)}
+.button:disabled,.download:disabled{opacity:.55;cursor:not-allowed;transform:none}
+.icon-btn:hover:not(:disabled){filter:brightness(1.06);transform:translateY(-1px)}
+.icon-btn.secondary:hover:not(:disabled){filter:none;background:var(--highest)}
+.icon-btn:active:not(:disabled){transform:scale(.96)}
+.files{overflow:hidden;border:1px solid var(--outline);border-radius:24px;background:var(--low)}
+.row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) 80px 84px 84px 112px;align-items:center;column-gap:12px;padding:0 20px;min-height:64px}
+.row+.row{border-top:1px solid var(--outline)}
+.row:not(.head){transition:background-color .16s ease}
+.row:not(.head):hover{background:var(--high)}
+.head{min-height:44px;background:var(--high);color:var(--primary);font-size:13px;font-weight:800;letter-spacing:.04em}
+.row>*{text-align:center;justify-self:center}
+.file-cell{justify-self:stretch;min-width:0}
+.file{display:grid;grid-template-columns:34px minmax(0,1fr);align-items:center;gap:10px;width:128px;max-width:100%;margin:auto;padding:0;font-size:15.5px;font-weight:680;letter-spacing:-.01em;text-align:left;white-space:nowrap}
+.file-icon{display:grid;place-items:center;width:34px;height:34px;border-radius:11px;background:var(--container);color:var(--on-container)}
+.file-icon svg{width:18px;height:18px}
+.format,.size{font-size:13.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.row .download{width:100%;min-width:44px;height:44px;min-height:44px;padding:0 12px;flex-shrink:0}
+.download svg{width:18px;height:18px;flex:0 0 auto;stroke-width:1.9}
+.download-label{white-space:nowrap}
+.action-head svg{display:none}
+.theme-toggle{width:44px;height:44px;padding:0;display:grid;place-items:center;border:0;border-radius:50%;background:var(--highest);color:var(--ink);transition:background-color .16s ease,color .16s ease,transform .16s ease}
+.theme-toggle:hover{background:var(--container);color:var(--on-container);transform:translateY(-1px)}
+.theme-toggle:active{transform:scale(.96)}
+.theme-toggle .sun{display:none}
+:root[data-theme="dark"] .theme-toggle .sun{display:block}
+:root[data-theme="dark"] .theme-toggle .moon{display:none}
+.toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);padding:13px 20px;max-width:calc(100% - 32px);border-radius:16px;background:var(--ink);color:var(--surface);box-shadow:0 4px 16px rgb(0 0 0 / .22);z-index:40;font-size:14px;font-weight:550}
+.toast.error{background:var(--error);color:var(--on-error);border:1px solid var(--error-accent)}
+.modal::backdrop{background:rgb(5 5 10 / .56);backdrop-filter:blur(6px)}
+.modal:not([open]){display:none}
+.modal{max-height:calc(100dvh - 24px);overflow:auto;background:var(--mid);color:var(--ink);border:1px solid var(--outline);border-radius:24px;padding:24px;width:min(360px,100%);display:flex;flex-direction:column;align-items:center;gap:14px;text-align:center;box-shadow:0 24px 80px rgb(0 0 0 / .42)}
+.modal-title{margin:0}
+.modal-qr{flex:none;width:min(240px,100%);aspect-ratio:1;background:#fff;border-radius:16px;padding:12px;border:1px solid var(--outline)}
+.modal-qr img{width:100%;height:100%;display:block}
+.modal-url{width:100%;font-size:12.5px;color:var(--muted);background:var(--high);padding:8px 12px;border-radius:12px;word-break:break-all;max-height:80px;overflow:auto}
+.modal-actions{display:flex;align-items:center;gap:14px}
+#qr-copy-feedback.error{color:var(--error-accent)}
+.icon-btn{width:44px;height:44px;padding:0;display:grid;place-items:center;border:0;border-radius:50%;aspect-ratio:1;background:var(--primary);color:var(--on-primary);transition:background-color .16s ease,transform .16s ease,filter .16s ease}
+.icon-btn.secondary{background:var(--high);color:var(--ink);border:1px solid var(--outline)}
+.icon-btn svg{width:20px;height:20px}
+noscript{display:block;color:var(--error-accent)}
+@keyframes appear{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@media(min-width:700px) and (min-height:650px){.head>.head-file{transform:translateX(-14px)}}
+@media(max-width:1100px), (height < 650px){
+  .row{grid-template-columns:minmax(116px,1fr) minmax(60px,.7fr) minmax(72px,.8fr) repeat(4,44px);column-gap:10px;padding:0 16px}
+  .row .download{position:relative;width:44px;min-width:44px;height:44px;min-height:44px;aspect-ratio:1;padding:0;gap:0;border-radius:50%;flex:0 0 auto}
+  .download-label,.head .action-head>span{display:none}
+  .action-head svg{display:block;margin:auto}
+  .shell{padding:24px 20px}
+}
 @media(width < 700px), (height < 650px){
   body{height:auto;min-height:100dvh;overflow:auto;overscroll-behavior-y:none}
-  .topbar{height:56px;padding:0 16px}.brand{font-size:20px}.brand img{width:34px;height:34px}
+  .topbar{height:56px;padding:0 16px}
+  .brand{gap:10px;font-size:20px}
+  .brand img{width:34px;height:34px}
+  .rail{inset:auto 0 0;height:calc(64px + env(safe-area-inset-bottom));width:auto;flex-direction:row;align-items:stretch;padding:4px 4px calc(4px + env(safe-area-inset-bottom));border-right:0;border-top:1px solid var(--outline);gap:2px}
+  .nav-item{flex:1;width:auto;min-width:0;min-height:54px;padding:4px 2px;border-radius:18px;font-size:10.5px;gap:2px;white-space:nowrap}
+  .nav-item svg{width:20px;height:20px}
+  .nav-item.license{margin-top:0}
+  .shell{margin-left:0;display:block;min-height:auto;padding:16px 12px calc(76px + env(safe-area-inset-bottom))}
+  main{width:min(720px,100%);margin:0 auto;gap:14px}
+  .page-header{flex-direction:column;align-items:flex-start;gap:10px;margin-bottom:14px}
+  .eyebrow{display:none}
+  h1{font-size:28px}
+  .chip{max-width:100%;min-height:30px;padding:0 12px;font-size:12px}
+  .button{min-height:42px;padding:0 18px;line-height:1.3}
+  .files{border-radius:18px}
+  .files .head{display:none}
+  .files .row:not(.head){grid-template-columns:max-content minmax(0,1fr) repeat(4,40px);grid-template-areas:"name name qr copy open dl" "format size qr copy open dl";gap:2px 6px;padding:11px 12px;min-height:0}
+  .row>.file-cell{grid-area:name;min-width:0}
+  .row>.format{grid-area:format}
+  .row>.size{grid-area:size;padding-left:6px}
+  .row>.format,.row>.size{justify-self:start;text-align:left;font-size:12px;line-height:1.3;white-space:nowrap}
+  .row>.file-qr{grid-area:qr}
+  .row>.file-copy{grid-area:copy}
+  .row>.file-open{grid-area:open}
+  .row>.file-download{grid-area:dl}
+  .row .download{width:40px;min-width:40px;height:40px;min-height:40px;aspect-ratio:1;padding:0;gap:0;border-radius:50%;flex:0 0 auto;align-self:center;justify-self:center}
+  .row .download svg{width:17px;height:17px}
+  .file{display:block;width:auto;font-size:15px;line-height:1.3;overflow-wrap:anywhere}
+  .file-icon{display:none}
   .toast{bottom:calc(76px + env(safe-area-inset-bottom))}
-  .rail{inset:auto 0 0;height:calc(64px + env(safe-area-inset-bottom));width:auto;flex-direction:row;padding:4px 8px calc(4px + env(safe-area-inset-bottom));border-right:0;border-top:1px solid var(--outline);gap:4px;z-index:1}
-  .nav-item{flex:1;min-height:54px;border-radius:18px}.nav-item.license{margin:0}
-  .shell{height:auto;margin:0;padding:12px 12px calc(72px + env(safe-area-inset-bottom))}
-  main{width:min(720px,100%);height:auto;gap:10px}
-  .page-header{flex-direction:column;align-items:flex-start;gap:8px;margin-bottom:10px}
-  .eyebrow{display:none}h1{font-size:28px}.chip{max-width:100%;padding:5px 10px;font-size:11px}
-  .hero{padding:12px;margin-bottom:10px;gap:12px;border-radius:18px}
-  .hero h2{font-size:17px;margin-bottom:4px}.hero p{font-size:13px}
-  .qr{width:84px;height:84px;padding:6px}.button{padding:6px 12px;line-height:1.3}
-  .files{border-radius:18px}.files .head{display:none}
-  .files .row:not(.head){grid-template-columns:max-content minmax(0,1fr) repeat(3,44px);
-    grid-template-areas:"name name copy open download" "format size copy open download" "date date copy open download";
-    gap:1px 4px;padding:5px 10px;min-height:0}
-  .row>.file-cell{grid-area:name}.row>.format{grid-area:format}.row>.size{grid-area:size}
-  .row>.date{grid-area:date}.row>.file-copy{grid-area:copy}.row>.file-open{grid-area:open}
-  .row>.file-download{grid-area:download}
-  .row>.format,.row>.size,.row>.date{justify-self:start;text-align:left;font-size:11px;line-height:1.3}
+}
+@media(width <= 350px){
+  .files .row:not(.head){grid-template-columns:max-content minmax(0,1fr) repeat(4,36px);gap:2px 4px;padding:10px}
+  .row .download{width:36px;min-width:36px;height:36px;min-height:36px}
+  .row .download svg{width:16px;height:16px}
   .row>.size{padding-left:4px}
-  .file{display:block;width:auto}.file-icon{display:none}
-  .check{font-size:14px}.status-card{padding:16px}.status-title{font-size:18px}
 }
 @media(width < 700px) and (max-height:680px), (height < 650px){
-  .topbar{height:48px}.brand img{width:30px;height:30px}
+  .topbar{height:48px}
+  .brand img{width:30px;height:30px}
   .rail{height:calc(56px + env(safe-area-inset-bottom))}
   .nav-item{min-height:46px;gap:2px}
   .toast{bottom:calc(64px + env(safe-area-inset-bottom))}
-  .shell{padding-top:8px;padding-bottom:calc(64px + env(safe-area-inset-bottom))}
-  .page-header{gap:4px;margin-bottom:8px}h1{font-size:24px}.chip{padding:3px 8px}
-  .hero{padding:8px 10px;margin-bottom:8px;gap:8px}.hero h2{font-size:16px}
-  .hero p{font-size:12px;line-height:1.3;margin-bottom:5px}.qr{width:72px;height:72px}
-  .files .row:not(.head){padding-block:4px;row-gap:1px}
-  .row .file{font-size:15px;line-height:1.2}
+  .shell{padding-top:10px;padding-bottom:calc(66px + env(safe-area-inset-bottom))}
+  .page-header{gap:6px;margin-bottom:8px}
+  h1{font-size:24px}
+  .chip{min-height:26px;padding:0 10px}
+  .files .row:not(.head){padding-block:7px;row-gap:1px}
+  .row .file{font-size:14.5px;line-height:1.2}
 }
 @media(max-height:620px){
-  .shell{padding-bottom:calc(58px + env(safe-area-inset-bottom))}
-  .hero p{display:none}
-  .files .row:not(.head){padding-block:2px}
+  .shell{padding-bottom:calc(60px + env(safe-area-inset-bottom))}
+  .files .row:not(.head){padding-block:5px}
 }
-@media(min-width:700px) and (650px <= height <= 720px){.shell{padding-top:12px;padding-bottom:12px}.page-header{margin-bottom:12px}h1{font-size:30px}.hero{padding:12px 20px;margin-bottom:12px}.hero p{margin-bottom:8px}.qr{width:112px;height:112px}.row{min-height:50px}.head{min-height:34px}}
-.view{animation:appear .24s ease-out}.button,.download,.theme-toggle,.nav-item{transition:background .18s,transform .18s}.button:hover,.download:hover,.theme-toggle:hover{filter:brightness(.96);transform:translateY(-1px)}.button:active,.download:active,.theme-toggle:active{transform:scale(.97)}.row:not(.head){transition:background .18s}.row:not(.head):hover{background:var(--high)}@keyframes appear{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
-.brand .logo-dark,[data-theme=dark] .brand .logo-light{display:none}
-[data-theme=dark] .brand .logo-dark{display:block}
+@media(min-width:700px) and (650px <= height <= 720px){
+  .shell{padding-top:18px;padding-bottom:18px}
+  .page-header{margin-bottom:14px}
+  h1{font-size:34px}
+  .row{min-height:56px}
+  .head{min-height:40px}
+}
+.status-card{border:1px solid var(--outline);background:var(--low);padding:24px;border-radius:24px}
+.status-card.ok{background:var(--success);color:var(--on-success)}
+.status-card.error,.check.error{background:var(--error);color:var(--on-error)}
+.status-title{font-size:22px;font-weight:650;margin-bottom:8px}
+.checks{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:16px 0}
+.check{padding:8px;border-radius:12px;font-size:15px;background:var(--high);color:var(--ink)}
+.check small{display:block;font-size:12px;overflow-wrap:anywhere}
+.status-actions{display:flex;align-items:center;gap:16px}
+.subscription-modified{margin:10px 0 0;font-size:13px;color:var(--muted);text-align:right}
+@media(max-width:1100px), (height < 650px){.checks{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(width < 700px), (height < 650px){
+  .check{font-size:13.5px}.status-card{padding:18px 20px;border-radius:20px}.status-title{font-size:19px}
+}
+@media(max-height:480px){
+  .modal{padding:12px;gap:8px}.modal-qr{width:min(160px,100%)}
+}
 </style></head><body><header class="topbar"><a class="brand" href="./"><img class="logo-light" src="logo-light.svg" alt="Argo-Xray"><img class="logo-dark" src="logo-dark.svg" alt="Argo-Xray"><span>AGX</span></a><div class="topbar-actions"><button class="theme-toggle" id="theme-toggle" type="button" aria-label="Dark theme" aria-pressed="false"><svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 13A9 9 0 0 1 11 3.2 9 9 0 1 0 20.8 13Z"/></svg><svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg></button></div></header>
 <nav class="rail" aria-label="Navigation"><a class="nav-item" href="#status" data-view="status"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m7 12 3 3 7-7"/></svg><span data-i18n="status"></span></a><a class="nav-item" href="#subscriptions" data-view="subscriptions"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h6l2 2h8v11H4Z"/></svg><span data-i18n="subscriptions"></span></a><a class="nav-item license" href="https://raw.githubusercontent.com/Fiatnorm/Argo-Xray/refs/heads/main/LICENSE"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 14v8l6-2 6 2v-8"></path><circle cx="12" cy="9" r="8"></circle><circle cx="12" cy="9" r="3.5" fill="currentColor" stroke="none"></circle></svg><span data-i18n="license"></span></a><a class="nav-item" href="https://github.com/Fiatnorm/Argo-Xray" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4h5v5M20 4L10 14M18 13v7H4V6h7"/></svg>GitHub</a></nav>
-<div class="shell"><main><section class="view" id="subscriptions" hidden><header class="page-header"><div><p class="eyebrow">ARGO-XRAY</p><h1 data-i18n="title">@TITLE@</h1></div><span class="chip" data-i18n="count"></span></header><div class="hero"><div><h2 data-i18n="hero"></h2><p data-i18n="hint"></p><a class="button" href="auto" data-i18n="open"></a></div><a class="qr" href="auto"><img src="auto-qr.svg" alt="QR"></a></div><div class="files"><div class="row head" aria-hidden="true"><span data-i18n="file"></span><span data-i18n="format"></span><span data-i18n="modified"></span><span data-i18n="bytes"></span><span class="action-head"><span data-i18n="copy"></span><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V3H3v13h5"/></svg></span><span class="action-head"><span data-i18n="openFile"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 21H4V3h9l5 5v5M13 3v5h5"></path><path d="M21 16h-6v6M15 16l7 7"></path></svg></span><span class="action-head"><span data-i18n="download"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M5 17v4h14v-4"/></svg></span></div>@ROWS@</div></section>
+<div class="shell"><main><section class="view" id="subscriptions" hidden><header class="page-header"><div><p class="eyebrow">AGH</p><h1>Subscription</h1></div><span class="chip" data-i18n="count"></span></header><div class="files"><div class="row head" aria-hidden="true"><span class="head-file" data-i18n="file"></span><span data-i18n="format"></span><span data-i18n="bytes"></span><span class="action-head"><span>QR</span><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v.01M17 17h3v3h-3zM14 20h.01"/></svg></span><span class="action-head"><span data-i18n="copy"></span><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V3H3v13h5"/></svg></span><span class="action-head"><span data-i18n="openFile"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 21H4V3h9l5 5v5M13 3v5h5"></path><path d="M21 16h-6v6M15 16l7 7"></path></svg></span><span class="action-head"><span data-i18n="download"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M5 17v4h14v-4"/></svg></span></div>@ROWS@</div><p class="subscription-modified" @MODIFIED_HIDDEN@>Modified · <time>@MODIFIED@</time></p></section>
 <section class="view" id="status" hidden><header class="page-header"><div><p class="eyebrow">AGX</p><h1 data-i18n="status"></h1></div></header><div class="status-card" id="status-card" role="status" aria-live="polite"><p class="status-title" id="status-title"></p><p id="status-detail"></p></div><div class="checks" id="checks"></div><div class="status-actions"><button class="button" id="recheck" data-i18n="recheck"></button><span id="checked-at"></span></div></section>
 <noscript>JavaScript is required for status checks.</noscript></main></div>
+<dialog class="modal" id="qr-modal" aria-labelledby="qr-modal-title">
+  <h2 class="modal-title" id="qr-modal-title">QR</h2>
+  <div class="modal-qr"><img id="qr-modal-img" alt="QR Code"></div>
+  <div class="modal-url" id="qr-modal-url"></div>
+  <div class="modal-actions">
+    <button type="button" class="icon-btn" id="qr-modal-copy" title="Copy" aria-label="Copy"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V3H3v13h5"/></svg></button>
+    <form method="dialog"><button class="icon-btn secondary" title="Close" aria-label="Close" autofocus><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></form>
+  </div>
+  <p id="qr-copy-feedback" role="status" aria-live="polite" hidden></p>
+</dialog>
 <div id="copy-feedback" class="toast" role="status" aria-live="polite" hidden></div>
 <script>
 const lang=document.documentElement.lang.startsWith('en')?'en':'zh';
-const words={zh:{title:'AGX 订阅中心',status:'Status',subscriptions:'Subs',license:'License',count:'VLESS · VMess · Trojan · XHTTP · SS',hero:'一个链接, 自动适配',hint:'自动选择客户端格式, 或下载下方指定格式.',open:'Open adaptive subscription ↗',file:'File',format:'Format',modified:'Modified',bytes:'Size',openFile:'Open',download:'Download',copy:'Copy',copied:'Copied',copyFailed:'Copy failed',darkTheme:'Dark theme',lightTheme:'Light theme',adaptive:'Adaptive',client:'By client',checking:'正在检查订阅中心...',ready:'订阅中心运行正常',failed:'订阅中心检查失败',detail:'已检查订阅文件, 入口和页面资源.',limited:'此检查确认订阅中心可访问, 不代表节点连接测试.',recheck:'Check again',checked:'Checked at',loading:'正在加载...'},en:{title:'AGX Subscription Center',status:'Status',subscriptions:'Subs',license:'License',count:'VLESS · VMess · Trojan · XHTTP · SS',hero:'One link, the right format',hint:'Match your client automatically, or download a specific format below.',open:'Open adaptive subscription ↗',file:'File',format:'Format',modified:'Modified',bytes:'Size',openFile:'Open',download:'Download',copy:'Copy',copied:'Copied',copyFailed:'Copy failed',darkTheme:'Dark theme',lightTheme:'Light theme',adaptive:'Adaptive',client:'By client',checking:'Checking the subscription center...',ready:'Subscription center is running successfully',failed:'Subscription center check failed',detail:'Subscription files, endpoints and page assets checked.',limited:'This verifies subscription access, not proxy connectivity.',recheck:'Check again',checked:'Checked at',loading:'Loading...'}};
+const words={zh:{status:'Status',subscriptions:'Subs',license:'License',count:'VLESS · VMess · Trojan · XHTTP · SS',file:'File',format:'Format',bytes:'Size',openFile:'Open',download:'Download',copy:'Copy',copied:'Copied',copyFailed:'Copy failed',darkTheme:'Dark theme',lightTheme:'Light theme',adaptive:'Adaptive',client:'By client',checking:'正在检查订阅中心...',ready:'订阅中心运行正常',failed:'订阅中心检查失败',detail:'已检查订阅文件, 入口和页面资源.',limited:'此检查确认订阅中心可访问, 不代表节点连接测试.',recheck:'Check again',checked:'Checked at',loading:'正在加载...'},en:{status:'Status',subscriptions:'Subs',license:'License',count:'VLESS · VMess · Trojan · XHTTP · SS',file:'File',format:'Format',bytes:'Size',openFile:'Open',download:'Download',copy:'Copy',copied:'Copied',copyFailed:'Copy failed',darkTheme:'Dark theme',lightTheme:'Light theme',adaptive:'Adaptive',client:'By client',checking:'Checking the subscription center...',ready:'Subscription center is running successfully',failed:'Subscription center check failed',detail:'Subscription files, endpoints and page assets checked.',limited:'This verifies subscription access, not proxy connectivity.',recheck:'Check again',checked:'Checked at',loading:'Loading...'}};
 const t=words[lang];document.querySelectorAll('[data-bytes]').forEach(e=>{const n=Number(e.dataset.bytes);e.textContent=n>=1000?Number((n/1000).toFixed(2))+'KB':n+'B'});document.querySelectorAll('[data-i18n]').forEach(e=>e.textContent=t[e.dataset.i18n]);document.querySelector('nav').ariaLabel=lang==='zh'?'导航':'Navigation';document.querySelectorAll('[data-adaptive]').forEach(e=>e.textContent=t[e.dataset.adaptive]);document.querySelectorAll('a[download] svg').forEach(e=>e.setAttribute('aria-hidden','true'));document.querySelectorAll('.file-open').forEach(e=>{e.setAttribute('aria-label',t.openFile+' '+e.dataset.file);e.title=t.openFile});document.querySelectorAll('.file-download').forEach(e=>e.setAttribute('aria-label',t.download+' '+e.dataset.file));
 const themeButton=document.getElementById('theme-toggle');
 function updateThemeButton(){const dark=document.documentElement.dataset.theme==='dark';themeButton.setAttribute('aria-pressed',String(dark));themeButton.setAttribute('aria-label',dark?t.lightTheme:t.darkTheme);themeButton.title=dark?t.lightTheme:t.darkTheme}
 updateThemeButton();themeButton.addEventListener('click',()=>{const theme=document.documentElement.dataset.theme==='dark'?'light':'dark';applyTheme(theme);try{localStorage.setItem('axr-theme',theme)}catch{}updateThemeButton()});
-let feedbackTimer;
-function copyFeedback(message,error=false){const toast=document.getElementById('copy-feedback');clearTimeout(feedbackTimer);toast.textContent=message;toast.classList.toggle('error',error);toast.hidden=false;feedbackTimer=setTimeout(()=>toast.hidden=true,2400)}
-document.querySelectorAll('.file-copy').forEach(button=>{button.setAttribute('aria-label',t.copy+' '+button.dataset.file);button.addEventListener('click',async()=>{button.disabled=true;const url=new URL(button.dataset.url,document.baseURI).href;try{if(navigator.clipboard&&window.isSecureContext){await navigator.clipboard.writeText(url)}else{const input=document.createElement('textarea');input.value=url;input.style.cssText='position:fixed;opacity:0;pointer-events:none';document.body.append(input);try{input.select();if(!document.execCommand('copy'))throw Error('Clipboard unavailable')}finally{input.remove();button.focus()}}copyFeedback(t.copied+' · '+button.dataset.file)}catch{copyFeedback(t.copyFailed,true)}finally{button.disabled=false}})});
+
+function copyFeedback(message,error=false,feedbackId='copy-feedback'){const toast=document.getElementById(feedbackId);clearTimeout(Number(toast.dataset.timer));toast.textContent=message;toast.classList.toggle('error',error);toast.hidden=false;toast.dataset.timer=setTimeout(()=>toast.hidden=true,2400)}
+async function copySubscription(button, url, file, feedbackId) {
+  button.disabled = true;
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(url);
+    } else {
+      const input = document.createElement('textarea');
+      input.value = url;
+      input.style.cssText = 'position:fixed;opacity:0;pointer-events:none';
+      (button.closest('dialog') || document.body).append(input);
+      try {
+        input.select();
+        if (!document.execCommand('copy')) throw Error('Clipboard unavailable');
+      } finally {
+        input.remove();
+        button.disabled = false;
+        button.focus();
+      }
+    }
+    copyFeedback(t.copied + ' · ' + file, false, feedbackId);
+  } catch {
+    copyFeedback(t.copyFailed, true, feedbackId);
+  } finally {
+    button.disabled = false;
+  }
+}
+document.querySelectorAll('.file-copy').forEach(button => {
+  button.setAttribute('aria-label', t.copy + ' ' + button.dataset.file);
+  button.addEventListener('click', () => copySubscription(
+    button, new URL(button.dataset.file, document.baseURI).href, button.dataset.file));
+});
+const qrModal = document.getElementById('qr-modal');
+const qrImage = document.getElementById('qr-modal-img');
+let qrUrl, qrFile;
+document.querySelectorAll('.file-qr').forEach(button => button.addEventListener('click', () => {
+  qrFile = button.dataset.file;
+  qrUrl = new URL(qrFile, document.baseURI).href;
+  document.getElementById('qr-modal-title').textContent = qrFile.toUpperCase() + ' QR';
+  document.getElementById('qr-modal-url').textContent = qrUrl;
+  qrImage.src = qrFile + '-qr.svg';
+  qrModal.showModal();
+}));
+document.getElementById('qr-modal-copy').addEventListener('click', event => {
+  copySubscription(event.currentTarget, qrUrl, qrFile, 'qr-copy-feedback');
+});
+qrModal.addEventListener('close', () => {
+  document.getElementById('qr-copy-feedback').hidden = true;
+});
+qrModal.addEventListener('click', event => {
+  if (event.target !== qrModal) return;
+  const {left, right, top, bottom} = qrModal.getBoundingClientRect();
+  if (event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom) qrModal.close();
+});
+
 let checkRunning=false;
 async function checkStatus(){if(checkRunning)return;checkRunning=true;document.getElementById('recheck').disabled=true;const card=document.getElementById('status-card');card.className='status-card';document.getElementById('status-title').textContent=t.checking;document.getElementById('status-detail').textContent=t.limited;const probes=[['raw','raw'],['base64','base64'],['clash','clash'],['sing-box','sing-box'],['auto','auto'],['HTML','index.html'],['SVG',document.querySelector('link[rel="icon"]').getAttribute('href')],['QR','auto-qr.svg']];const results=await Promise.all(probes.map(async([label,url])=>{try{const response=await fetch(url,{cache:'no-store',signal:AbortSignal.timeout(8000)});const body=await response.text();if(!response.ok)throw Error('HTTP '+response.status);if(!body.trim())throw Error('Empty response');if(url==='sing-box'){const data=JSON.parse(body);if(!Array.isArray(data.outbounds))throw Error('Invalid outbounds')}if(url==='raw'&&!body.trim().split(/\r?\n/).every(line=>/^(vless|vmess|trojan|ss):\/\//.test(line)))throw Error('Invalid URI');if(url==='base64'){if(!/^(vless|vmess|trojan|ss):\/\//.test(atob(body.trim())))throw Error('Invalid Base64')}if(url==='clash'&&!/^proxies:/m.test(body))throw Error('Invalid YAML');if(url==='auto'){let valid=false;try{valid=/^(vless|vmess|trojan|ss):\/\//.test(atob(body.trim()))}catch{}if(!valid&&!/^proxies:/m.test(body)){const data=JSON.parse(body);if(!Array.isArray(data.outbounds))throw Error('Invalid subscription')}}if(url==='index.html'&&!body.includes('data-view="status"'))throw Error('Invalid HTML');if(url.endsWith('.svg')&&!body.includes('<svg'))throw Error('SVG');return{label,ok:true}}catch(error){return{label,ok:false,reason:error.name==='TimeoutError'?'Timeout':error.message||'Network error'}}}));const ok=results.every(r=>r.ok);card.classList.add(ok?'ok':'error');document.getElementById('status-title').textContent=ok?t.ready:t.failed;document.getElementById('status-detail').textContent=t.limited;document.getElementById('checks').replaceChildren(...results.map(r=>{const e=document.createElement('div');e.className='check'+(r.ok?'':' error');e.textContent=(r.ok?'✓ ':'✗ ')+r.label;if(!r.ok){const reason=document.createElement('small');reason.textContent=r.reason;e.append(reason)}return e}));document.getElementById('checked-at').textContent=t.checked+' · '+new Date().toLocaleTimeString(lang==='zh'?'zh-CN':'en-GB');checkRunning=false;document.getElementById('recheck').disabled=false}
 document.getElementById('recheck').addEventListener('click',checkStatus);
@@ -2119,12 +2300,13 @@ document.querySelectorAll('[data-view]').forEach(e=>e.addEventListener('click',e
 PANEL
   )" || return 1
   rows="$(subscription_index_rows)" || return 1
+  modified_hidden=""
+  modified="$(LC_ALL=C date -r "$SUB_FILE" '+%d %b %Y %H:%M:%S %Z' 2>/dev/null)" || modified_hidden=hidden
   for language in zh en; do
-    title="AGX 订阅中心"
-    [[ "$language" != en ]] || title="AGX Subscription Center"
     html="${template//@LANG@/$language}"
-    html="${html//@TITLE@/$title}"
     html="${html//@UUID@/$UUID}"
+    html="${html//@MODIFIED@/$modified}"
+    html="${html//@MODIFIED_HIDDEN@/$modified_hidden}"
     html="${html//@ROWS@/$rows}"
     printf '%s\n' "$html" >"$stage/index.$language.html" || return 1
   done
@@ -2155,6 +2337,20 @@ LOGO_DARK
   chmod 644 "$stage"/* || return 1
   for html in index.zh.html index.en.html logo-light.svg logo-dark.svg index.html; do
     mv -f -- "$stage/$html" "$SUBSCRIPTION_DIR/$html" || return 1
+  done
+)
+
+generate_subscription_qr() (
+  local route stage
+  stage="$(mktemp -d "${SUBSCRIPTION_DIR}/.qr.XXXXXX")" || return 1
+  trap 'rm -rf -- "$stage"' EXIT
+  for route in raw auto base64 clash sing-box; do
+    qrencode -t SVG -o "$stage/$route.svg" "https://${ARGO_DOMAIN}/${UUID}/$route" || return 1
+  done
+  chmod 644 "$stage"/*.svg || return 1
+  mv -f -- "$stage/auto.svg" "$SUB_AUTO_QR_FILE" || return 1
+  for route in raw base64 clash sing-box; do
+    mv -f -- "$stage/$route.svg" "${SUBSCRIPTION_DIR}/subscription.$route.svg" || return 1
   done
 )
 
@@ -2257,26 +2453,33 @@ EOF
         default_type image/svg+xml;
         alias ${SUB_AUTO_QR_FILE};
     }
-    location = /${UUID}/auto {
-        default_type text/plain;
-        alias \$agx_subscription_file;
+EOF
+  local route file media_type
+  for route in raw base64 clash sing-box; do
+    cat >>"$staged" <<EOF || return 1
+    location = /${UUID}/$route-qr.svg {
+        default_type image/svg+xml;
+        alias ${SUBSCRIPTION_DIR}/subscription.$route.svg;
     }
-    location = /${UUID}/raw {
-        default_type text/plain;
-        alias ${SUB_FILE};
+EOF
+  done
+  while IFS='|' read -r route file media_type; do
+    cat >>"$staged" <<EOF || return 1
+    location = /${UUID}/$route {
+        default_type $media_type;
+        add_header Profile-Title "base64:QXJnby1YcmF5";
+        add_header Profile-Update-Interval 24;
+        alias $file;
     }
-    location = /${UUID}/base64 {
-        default_type text/plain;
-        alias ${SUB_BASE64_FILE};
-    }
-    location = /${UUID}/clash {
-        default_type text/yaml;
-        alias ${SUB_CLASH_FILE};
-    }
-    location = /${UUID}/sing-box {
-        default_type text/plain;
-        alias ${SUB_SING_BOX_FILE};
-    }
+EOF
+  done <<EOF
+auto|\$agx_subscription_file|text/plain
+raw|${SUB_FILE}|text/plain
+base64|${SUB_BASE64_FILE}|text/plain
+clash|${SUB_CLASH_FILE}|text/yaml
+sing-box|${SUB_SING_BOX_FILE}|text/plain
+EOF
+  cat >>"$staged" <<EOF || return 1
     location / { return 404; }
 }
 EOF
@@ -2735,7 +2938,7 @@ traffic_statistics_menu() {
 }
 
 generate_nodes() (
-  local vmess_json vmess_link tag protocol path port socks encoded_path vmess_path first uri_server auto_url node_udp node_network
+  local vmess_json vmess_link tag protocol path port socks encoded_path vmess_path first uri_server node_udp node_network
   local ss_credential
   local clash_early_data sing_box_early_data clash_group=PROXY
   # TLS clients may select stream-up in auto mode, while the origin uses HTTP/1.1.
@@ -2775,8 +2978,7 @@ generate_nodes() (
   chmod 600 "$NODES_FILE"
   install -m 644 "$NODES_FILE" "$SUB_FILE" || return 1
   base64 -w 0 "$NODES_FILE" >"$SUB_BASE64_FILE" || return 1
-  auto_url="https://${ARGO_DOMAIN}/${UUID}/auto"
-  qrencode -t SVG -o "$SUB_AUTO_QR_FILE" "$auto_url" || return 1
+  generate_subscription_qr || return 1
   printf 'proxies:\n' >"$SUB_CLASH_FILE"
   while IFS='|' read -r tag protocol path port socks || [[ -n "$tag" ]]; do
     [[ "$tag" != PROXY ]] || clash_group=AGX:PROXY
@@ -2878,8 +3080,7 @@ generate_nodes() (
   fi
   mv -f "$pretty_temp" "$SUB_SING_BOX_FILE" || return 1
   chmod 644 "$SUB_BASE64_FILE"
-  chmod 644 "$SUB_CLASH_FILE" "$SUB_SING_BOX_FILE" \
-    "$SUB_AUTO_QR_FILE" || return 1
+  chmod 644 "$SUB_CLASH_FILE" "$SUB_SING_BOX_FILE" || return 1
   write_subscription_panel
 )
 
@@ -3362,7 +3563,7 @@ begin_config_change() {
     "/etc/systemd/system/${CORE_SERVICE}.service" "/etc/systemd/system/${ARGO_SERVICE}.service"
     "/etc/systemd/system/${TRAFFIC_SERVICE}.service" "/etc/systemd/system/${TRAFFIC_TIMER}.timer"
     "$NODES_FILE" "$SUB_FILE" "$SUB_BASE64_FILE" "$SUB_CLASH_FILE" "$SUB_SING_BOX_FILE"
-    "$SUB_AUTO_QR_FILE"
+    "$SUB_AUTO_QR_FILE" "$SUBSCRIPTION_DIR"/subscription.{raw,base64,clash,sing-box}.svg
     "$SUBSCRIPTION_DIR/index.html" "$SUBSCRIPTION_DIR/index.zh.html" "$SUBSCRIPTION_DIR/index.en.html"
     "$SUBSCRIPTION_DIR/logo-light.svg" "$SUBSCRIPTION_DIR/logo-dark.svg"
   )

@@ -1,4 +1,4 @@
-# Argo-Xray · AGX v2026.12.18.01
+# Argo-Xray · AGX v2026.12.22.01
 
 Argo-Xray 用于在 Debian 或 Ubuntu 上部署和管理 Cloudflare Tunnel 节点。脚本安装 Xray 和 cloudflared，通过 Nginx 回源。运行 `agx` 即可管理节点、订阅和服务。
 
@@ -52,7 +52,7 @@ agx -f /path/to/argo-xray.env
 ## 节点与订阅
 
 - **管理节点**：在 `agx -c` 中添加、修改或删除节点，保存后同步更新订阅。节点可沿用全局直连，也可单独指定 IPv4 / IPv6 直连、HTTP CONNECT（仅 TCP）或 SOCKS5。
-- **导入客户端**：从 `agx -n` 复制对应客户端的订阅地址，粘贴到客户端的订阅导入页面。也可以打开订阅面板，在 Status 页检查订阅是否可访问。
+- **导入客户端**：客户端收到订阅名称 `Argo-Xray` 和 24 小时更新间隔。从 `agx -n` 复制对应客户端的订阅地址，粘贴到客户端的订阅导入页面。也可以打开订阅面板，在 Status 页检查订阅是否可访问。
 - **选择传输**：VLESS XHTTP 使用 `packet-up`，可通过原始链接、Base64 或支持 XHTTP 的 Mihomo 客户端导入。Sing-box 订阅包含四种 WebSocket 节点。
 
 节点与路由改动优先通过 Xray API 热更新。涉及核心静态设置或热更新失败时会重启 Xray，原核心连接会断开。
