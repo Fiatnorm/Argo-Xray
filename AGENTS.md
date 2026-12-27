@@ -9,8 +9,9 @@
 ## 功能约定
 
 - 保留 VLESS、VMess、Trojan 和 Shadowsocks WS，以及 VLESS XHTTP。订阅提供原始、Base64、Clash/Mihomo、Sing-box 和自适应格式。Shadowsocks 订阅保持禁用多路复用，原始和 Sing-box 用 `mux=0`，Clash/Mihomo 用 `mux: false`。
-- `nodes.conf` 固定使用 `标签|协议|路径|端口|节点出站`，五字段由同一生成流程消费。出站按 WARP 域名/geosite → 节点出站 → 全局直连应用。节点可指定 IPv4/IPv6 直连或 `http://user:pass@host:port`、`socks5://user:pass@host:port`。WARP SOCKS5 默认 `40000`。同机共用 warp-svc，核对监听进程及 IPv4 回环地址。节点独立空规则覆盖全局规则。
+- `nodes.conf` 固定使用 `标签|协议|路径|端口|节点出站|WARP模式|WARP域名|WARP分类|WARP地址族`，九字段由同一生成流程消费。出站按 WARP 域名/geosite → 节点出站 → 全局直连应用。节点可指定 IPv4/IPv6 直连或 `http://user:pass@host:port`、`socks5://user:pass@host:port`。WARP SOCKS5 默认 `40000`。同机共用 warp-svc，核对监听进程及 IPv4 回环地址。节点按行顺序生成。`global` 和 `off` 末三项留空，`custom` 指定 `warp:ipv4` 或 `warp:ipv6`，独立空规则不继承。手改后运行 `agx -r` 并选择 1。拒绝旧配置和旧备份，不自动迁移。
 - 配置事务先验证生成配置。Xray 入站、出站和路由优先经本地 API 热更新，失败时重启核心。仅在 Nginx 或隧道配置变化时分别重载、重启，失败时恢复配置和订阅。
+- 公网查询先检查各地址族的路由与源地址，再按地址族优先查询 GeoJS，失败时回退到 ident.me，并在当前进程缓存。
 - 流量用当前 Xray 二进制的 `api statsquery` 查询 StatsService，累计增量写入 SQLite。备份恢复只接受 AGX 节点归档。
 - 保留安装、更新、诊断、备份恢复、卸载和 64 列中英双语终端。公开命令和单字母选项支持大小写，包括 `AGX -I -F 文件`。界面约定见 [TERMINAL_UI_DESIGN.md](TERMINAL_UI_DESIGN.md)。
 
@@ -23,7 +24,10 @@
 
 ## 验证
 
-变更脚本时执行以下检查。运行测试需 Bash 和 jq。
+- 配置读取和重载测试须覆盖 NUL 字节、旧字段、十进制端口及失败回滚。手改重载失败时保留用户输入，以原运行配置核对恢复后的监听端口。
+- 实机核对无变更重载、仅改指纹前后的核心与 Tunnel PID。握手、实际转发和长连接分别记录，注明测试时长。
+
+在仓库根目录用 Bash 和 jq 执行以下检查。
 
 ```bash
 bash -n argo-xray.sh
@@ -32,6 +36,7 @@ git diff --check
 if grep -n $'\r' argo-xray.sh; then exit 1; fi
 bash tests/cli-shortcuts-smoke.sh
 bash tests/node-warp-smoke.sh
+bash tests/reapply-smoke.sh
 ```
 
 按改动验证双语切换、非 TTY / `TERM=dumb` / `NO_COLOR` 无 ANSI、严格代理 URL 校验、WARP 与地址族优先级、生成 JSON 可解析、五种节点及 Shadowsocks 订阅约束，并检查服务端仍为单核心。只有在真实 VPS 验证后，才可宣称 systemd、Nginx、Xray、Cloudflare 或公网 WS/XHTTP 已端到端通过。

@@ -51,15 +51,14 @@ grep -Fq 'Argo 回源端口 [8080]' "$stage/reinstall"
 grep -Fq '优选入口 [entry.example.com:8443]' "$stage/reinstall"
 [[ "$ORIGIN_PORT" == 9080 && "$SERVER:$SERVER_PORT" == entry.example.com:8443 ]]
 ORIGIN_PORT=8080
-sed -i '/^AGX-Vm|/s#|$#|socks5://user:pass@127.0.0.1:50080#' "$NODES_CONFIG"
+sed -i '/^AGX-Vm|/s#||global#|socks5://user:pass@127.0.0.1:50080|global#' "$NODES_CONFIG"
 if [[ -z "${XRAY_TEST_BINARY:-}" ]]; then
   printf 'test asset\n' >"$BIN_DIR/geosite.dat"
   xray_check() { jq empty "$2"; }
 else
   cp "$XRAY_TEST_GEOSITE" "$BIN_DIR/geosite.dat"
 fi
-set_node_warp_rule AGX-Vm "$(normalize_node_warp_rule ipv6 private.test openai)"
-set_node_warp_rule AGX-Tr "$(normalize_node_warp_rule ipv4 all '')"
+sed -i '2s/|global|||$/|custom|private.test|openai|warp:ipv6/;3s/|global|||$/|custom|all||warp:ipv4/' "$NODES_CONFIG"
 write_xray_config "$XRAY_CONFIG" "${XRAY_TEST_BINARY:-}"
 jq -e '
   [.inbounds[].protocol] == ["vless","vmess","trojan","vless","shadowsocks"] and
@@ -67,17 +66,17 @@ jq -e '
   any(.routing.rules[]; .inboundTag == ["AGX-Vm"] and .domain == ["domain:private.test","geosite:openai"] and .outboundTag == "warp-ipv6") and
   any(.routing.rules[]; .inboundTag == ["AGX-Vm"] and .outboundTag == "socks-AGX-Vm" and (has("domain") | not)) and
   any(.routing.rules[]; .inboundTag == ["AGX-Tr"] and .network == "tcp,udp" and .outboundTag == "warp") and
-  any(.outbounds[]; .tag == "warp-ipv6" and .targetStrategy == "ForceIPv6" and .settings.servers[0].port == 40000) and
-  any(.outbounds[]; .tag == "warp" and .targetStrategy == "ForceIPv4" and .settings.servers[0].port == 40000)
+  any(.outbounds[]; .tag == "socks-AGX-Vm" and .settings == {address:"127.0.0.1",port:50080,user:"user",pass:"pass"}) and
+  any(.outbounds[]; .tag == "warp-ipv6" and .targetStrategy == "ForceIPv6" and .settings.port == 40000) and
+  any(.outbounds[]; .tag == "warp" and .targetStrategy == "ForceIPv4" and .settings.port == 40000)
 ' "$XRAY_CONFIG" >/dev/null
 if [[ -n "${AGX_TEST_OUTPUT_DIR:-}" ]]; then
   mkdir -p "$AGX_TEST_OUTPUT_DIR"
   cp "$XRAY_CONFIG" "$AGX_TEST_OUTPUT_DIR/node-warp.json"
 fi
 save_env
-WARP_NODE_RULES=""
 load_config_file "$ENV_FILE"
-[[ "$(node_warp_rule AGX-Vm)" == ipv6:private.test:openai ]]
+grep -Fq '|custom|private.test|openai|warp:ipv6' "$NODES_CONFIG"
 printf "WARP_ENABLED='1'\nWARP_PROXY_PORT='40001'\n" >"$PEER_ENV_FILE"
 [[ $(peer_warp_port) == 40001 ]]
 if (validate_shared_warp_port >/dev/null 2>&1); then exit 1; fi
@@ -102,6 +101,10 @@ if (ENV_FILE="$stage/invalid.env"; load_env >/dev/null 2>&1); then exit 1; fi
   }
   curl() {
     printf '%s\n' "$*" >>"$geojs_log"
+    if [[ "${@: -1}" == https://6.ident.me/json && "${TEST_IDENT:-0}" == 1 ]]; then
+      printf '{"ip":"2001:db8::46","cc":"DE","asn":64501,"aso":"Backup IPv6"}'
+      return 0
+    fi
     case "$1" in
       -4fsS)
         [[ "${TEST_IPV4_REPLIES:-1}" == 1 ]] || return 28
@@ -116,7 +119,7 @@ if (ENV_FILE="$stage/invalid.env"; load_env >/dev/null 2>&1); then exit 1; fi
   if grep -q -- '^-6' "$geojs_log"; then exit 1; fi
   PUBLIC_IPS_DETECTED=0 TEST_IPV6_ROUTED=1
   show_public_ips >"$stage/ip-view"
-  grep -Eq 'VPS IPv6 +GeoJS 查询失败 · 未确认出口' "$stage/ip-view"
+  grep -Eq 'VPS IPv6 +公网 IP 查询失败 · 未确认出口' "$stage/ip-view"
   grep -Fq -- '--interface 2001:db8::2' "$geojs_log"
   PUBLIC_IPS_DETECTED=0 TEST_IPV4_ROUTED=0
   : >"$geojs_log"
@@ -125,17 +128,24 @@ if (ENV_FILE="$stage/invalid.env"; load_env >/dev/null 2>&1); then exit 1; fi
   if grep -q -- '^-4' "$geojs_log"; then exit 1; fi
   PUBLIC_IPS_DETECTED=0 TEST_IPV4_ROUTED=1 TEST_IPV4_REPLIES=0
   show_public_ips >"$stage/ip-view"
-  grep -Eq 'VPS IPv4 +GeoJS 查询失败 · 未确认出口' "$stage/ip-view"
+  grep -Eq 'VPS IPv4 +公网 IP 查询失败 · 未确认出口' "$stage/ip-view"
   grep -Fq -- '--interface 192.0.2.2' "$geojs_log"
+  PUBLIC_IPS_DETECTED=0 TEST_IPV4_REPLIES=1 TEST_IDENT=1
+  : >"$geojs_log"
+  show_public_ips >"$stage/ip-view"
+  [[ "$(public_ipv6_details)" == '2001:db8::46|DE|AS64501|Backup IPv6' ]]
+  [[ "$(wc -l <"$geojs_log")" -eq 3 ]]
+  grep -Eq '^-6fsS .*--interface 2001:db8::2 .*https://6\.ident\.me/json$' "$geojs_log"
 )
 (
   require_root() { :; }
   load_env() { :; }
   ensure_nodes_config() { :; }
-  import_configuration() { printf 'ACTION_IMPORT'; }
+  edit_node_warp() { printf 'ACTION_NODE'; }
+  configure_warp() { printf 'ACTION_WARP'; }
   configure_node_egress() { printf 'ACTION_EGRESS'; }
   configure_client_fingerprint() { printf 'ACTION_FINGERPRINT'; }
-  for action in '10:IMPORT' '11:EGRESS' '12:FINGERPRINT'; do
+  for action in '9:NODE' '10:WARP' '11:EGRESS' '12:FINGERPRINT'; do
     output="$(manage_config <<<"${action%:*}")"
     [[ "$output" == *"ACTION_${action#*:}"* ]]
   done
@@ -153,10 +163,8 @@ awk '/最终输入/ {prompt = NR} /应用配置/ {matched = NR == prompt + 2 && 
 begin_config_change() { :; }
 apply_runtime_config() { write_xray_config "$XRAY_CONFIG" "${XRAY_TEST_BINARY:-}"; }
 detect_public_ips() { :; }
-configure_node_warp >/dev/null <<'EOF'
-AGX-Vm
-4
-EOF
+sed -i '2s/|custom|.*$/|global|||/' "$NODES_CONFIG"
+apply_runtime_config
 jq -e '
   any(.routing.rules[]; .inboundTag == ["AGX-Vm"] and .domain == ["domain:example.com"] and .outboundTag == "warp") and
   all(.routing.rules[]; .outboundTag != "warp-ipv6")
@@ -164,8 +172,8 @@ jq -e '
 if [[ -n "${AGX_TEST_OUTPUT_DIR:-}" ]]; then
   cp "$XRAY_CONFIG" "$AGX_TEST_OUTPUT_DIR/node-warp-restored.json"
 fi
-# Disabled global and node menus reject changes before prompting.
-for menu_option in {2..6}; do
+# Disabled global menus reject changes before prompting.
+for menu_option in {2..5}; do
   if (WARP_ENABLED=0; configure_warp <<<"$menu_option") >"$stage/warp-disabled" 2>&1; then exit 1; fi
   grep -Fq '请先启用 WARP 分流.' "$stage/warp-disabled"
 done
@@ -201,100 +209,53 @@ unset -f systemctl ss
 # New node policies start empty, even when both types of global rule are configured.
 WARP_IP_FAMILY=ipv6 WARP_GEOSITES=google
 detect_public_ips() { :; }
-configure_node_warp >"$stage/warp-menu" <<'EOF'
-AGX-Vl
-
-
-
-EOF
-grep -Eq '^AGX-Vl.*全局$' "$stage/warp-menu"
-awk '
-  /^▸ 选择节点/ {selection = previous == ""}
-  /^◆ .*AGX-Vl WARP 配置 +Enter · 默认 \| 0 · 退出$/ {title = selection && previous == ""}
-  /^▸ 设置独立规则/ {configuration = title}
-  {previous = $0}
-  END {exit !configuration}
-' "$stage/warp-menu"
-if grep -Eq '请选择:|^ *1 +设置独立规则' "$stage/warp-menu"; then exit 1; fi
-grep -Fq 'All 匹配全部目标网站，None 取消.' "$stage/warp-menu"
-grep -Fq 'WARP 出口 [warp-IPv4 / warp-IPv6; 默认 warp-IPv4]:' "$stage/warp-menu"
-[[ "$(node_warp_rule 'AGX-Vl')" == ipv4:: ]]
-[[ "$WARP_DOMAINS" == example.com && "$WARP_GEOSITES" == google && "$WARP_IP_FAMILY" == ipv6 ]]
-WARP_IP_FAMILY=ipv4 WARP_GEOSITES=""
-configure_node_warp >"$stage/warp-domains" <<'EOF'
-AGX-Vl
-1
-1
-extra.test
-EOF
-grep -Eq '^◆ .*AGX-Vl WARP 域名 +Enter · 默认 \| 0 · 退出$' "$stage/warp-domains"
-grep -Eq '^节点标签 +AGX-Vl$' "$stage/warp-domains"
-grep -Eq '^WARP 状态 +独立$' "$stage/warp-domains"
-configure_node_warp >"$stage/warp-geosite" <<'EOF'
-AGX-Vl
-2
-1
-openai
-EOF
-grep -Eq '^◆ .*AGX-Vl WARP geosite +Enter · 默认 \| 0 · 退出$' "$stage/warp-geosite"
-configure_node_warp >"$stage/warp-egress" <<'EOF'
-AGX-Vl
-3
-2
-EOF
-grep -Eq '^◆ .*AGX-Vl WARP 出口 +Enter · 默认 \| 0 · 退出$' "$stage/warp-egress"
-[[ "$(node_warp_rule 'AGX-Vl')" == ipv6:extra.test:openai ]]
-configure_node_warp >/dev/null <<'EOF'
-AGX-Vl
-2
-2
-openai
-EOF
-[[ "$(node_warp_rule 'AGX-Vl')" == ipv6:extra.test: ]]
-configure_node_warp >"$stage/warp-menu" <<'EOF'
-AGX-Vl
-1
-1
-aLl
-EOF
-grep -Eq '^AGX-Vl.*独立$' "$stage/warp-menu"
-[[ "$(node_warp_rule 'AGX-Vl')" == ipv6:all: && "$WARP_DOMAINS" == example.com ]]
-configure_node_warp >/dev/null <<'EOF'
-AGX-Vl
-1
-1
- NoNe
-EOF
-[[ "$(node_warp_rule 'AGX-Vl')" == ipv6:: ]]
-configure_node_warp >/dev/null <<'EOF'
-AGX-Vl
-4
-EOF
-[[ -z "$(node_warp_rule 'AGX-Vl')" ]]
-configure_node_warp >/dev/null <<'EOF'
-AGX-Vl
-All
-
-
-EOF
-[[ "$(node_warp_rule 'AGX-Vl')" == ipv4:all: ]]
-configure_node_warp >/dev/null <<'EOF'
-AGX-Vl
-1
-2
-None
-EOF
-[[ "$(node_warp_rule 'AGX-Vl')" == ipv4:: ]]
-configure_node_warp >/dev/null <<'EOF'
-AGX-Vl
-4
-EOF
-[[ -z "$(node_warp_rule 'AGX-Vl')" ]]
+tag=Test
+select_node_warp >/dev/null <<<""
+[[ "$node_policy" == 'global|||' ]]
+select_node_warp >/dev/null <<<$'custom\n\n\n'
+[[ "$node_policy" == 'custom|||warp:ipv4' ]]
+select_node_warp warp:ipv4 >/dev/null <<<$'CuStOm\nextra.test\nopenai\nwarp-IPv6'
+[[ "$node_policy" == 'custom|extra.test|openai|warp:ipv6' ]]
+select_node_warp warp:ipv6 extra.test openai >/dev/null <<<$'custom\nALL\n'
+[[ "$node_policy" == 'custom|all||warp:ipv6' ]]
+select_node_warp warp:ipv6 all >/dev/null <<<$'custom\nNone\n\n'
+[[ "$node_policy" == 'custom|||warp:ipv6' ]]
+select_node_warp warp:ipv6 >/dev/null <<<Off
+[[ "$node_policy" == 'off|||' ]]
+select_node_warp >/dev/null <<<GLOBAL
+[[ "$node_policy" == 'global|||' ]]
+if (select_node_warp <<<invalid) >/dev/null 2>&1; then exit 1; fi
+select_node_warp warp:ipv6 a.test,b.test google,openai custom >/dev/null <<<$'\n-A.test,+c.test,b.test\n-google,+github,openai\n'
+[[ "$node_policy" == 'custom|b.test,c.test|openai,github|warp:ipv6' ]]
+select_node_warp warp:ipv6 a.test google custom >/dev/null <<<Global
+[[ "$node_policy" == 'global|||' ]]
+select_node_warp '' '' '' off >/dev/null <<<''
+[[ "$node_policy" == 'off|||' ]]
+for invalid in '|custom|warp:ipv6|a.test|google' '' '|off||' '|global||||' '|custom|ipv4||' '|custom|||' '|off|warp:ipv4||' \
+  '|global||bad.test|' '|custom|all|google|warp:ipv6' '|custom|x,,y||warp:ipv4' '|custom||../bad|warp:ipv4'; do
+  (
+    NODES_CONFIG="$stage/bad.nodes"
+    printf 'Bad|vless|/bad|19999|direct%s\n' "$invalid" >"$NODES_CONFIG"
+    if (validate_nodes_config >/dev/null 2>&1); then exit 1; fi
+  )
+done
 brand 'WARP geosite' default 'Long-node-label-1234567890' >"$stage/long-title"
 grep -Eq '^◆ .*Long-node-label-1234567890 WARP geosite +Enter · 默认 \| 0 · 退出$' "$stage/long-title"
 (
   WARP_ENABLED=0 WARP_IP_FAMILY=ipv6
   apply_runtime_config() { printf 'APPLIED:%s:%s:%s\n' "$WARP_ENABLED" "$WARP_IP_FAMILY" "$2"; }
+  (
+    command() {
+      [[ "${1:-}:${2:-}" != -v:warp-cli ]] || return 1
+      builtin command "$@"
+    }
+    begin_config_change() { printf 'SNAPSHOT\n'; }
+    if (configure_warp <<<$'1\n\n\n\n\nn') >"$stage/declined" 2>&1; then exit 1; fi
+    if grep -Eq 'SNAPSHOT|APPLIED:' "$stage/declined"; then exit 1; fi
+    configure_warp >"$stage/accepted" <<<$'1\n\n\n\n\ny'
+    [[ "$(cat "$stage/accepted")" == *'确认安装 Cloudflare WARP 客户端?'*SNAPSHOT*APPLIED:* ]]
+  )
+  warp-cli() { return 0; }
   configure_warp >"$stage/warp-enable" <<'EOF'
 1
 
@@ -302,7 +263,7 @@ grep -Eq '^◆ .*Long-node-label-1234567890 WARP geosite +Enter · 默认 \| 0 �
 
 
 EOF
-  grep -Fq 'APPLIED:1:ipv4:prompt' "$stage/warp-enable"
+  grep -Fq 'APPLIED:1:ipv6:auto' "$stage/warp-enable"
   WARP_ENABLED=0
   configure_warp >"$stage/warp-enable" <<'EOF'
 1
@@ -311,10 +272,10 @@ EOF
 
 warp-IPv6
 EOF
-  grep -Fq 'APPLIED:1:ipv6:prompt' "$stage/warp-enable"
+  grep -Fq 'APPLIED:1:ipv6:auto' "$stage/warp-enable"
 )
 
-set_node_warp_rule AGX-Vm ipv6:private.test:
+sed -i '2s/|global|||$/|custom|private.test||warp:ipv6/' "$NODES_CONFIG"
 traffic_rename_tag() { :; }
 edit_node_profile >/dev/null <<'EOF'
 AGX-Vm
@@ -323,9 +284,10 @@ AGX-Edited
 
 
 
+
 EOF
-[[ $(node_warp_rule AGX-Edited) == ipv6:private.test: ]]
-[[ -z $(node_warp_rule AGX-Vm) ]]
+grep -Fq '|custom|private.test||warp:ipv6' "$NODES_CONFIG"
+
 if (normalize_node_warp_rule ipv4 'all,example.com' '' >/dev/null 2>&1); then exit 1; fi
 if valid_node_outbound 'socks5://proxy.example.com:1080'; then exit 1; fi
 if ! valid_node_outbound 'http://user:pass@proxy.example.com:8080'; then exit 1; fi
@@ -340,7 +302,7 @@ done
 ) >"$stage/egress-hints"
 grep -Eq '^  • IPv4 出口 +192\.0\.2\.2$' "$stage/egress-hints"
 grep -Eq '^  • IPv6 出口 +2001:db8::2$' "$stage/egress-hints"
-qrencode() { [[ "$3" == -o ]] && printf '<svg/>\n' >"$4"; }
+qrencode() { [[ "$3" == -o ]] && printf '<svg xmlns="http://www.w3.org/2000/svg"/>\n' >"$4"; }
 generate_nodes
 NGINX_CONFIG="$stage/argo-xray.conf"
 nginx() { :; }
@@ -358,8 +320,8 @@ jq empty "$SUB_SING_BOX_FILE"
 grep -Fq 'mux%3D0' "$NODES_FILE"
 grep -Fq 'plugin-opts: {mux: false,' "$SUB_CLASH_FILE"
 grep -Fq 'mux=0;mode=websocket;' "$SUB_SING_BOX_FILE"
-[[ $(UI_LANGUAGE=en ui_text '节点 WARP 设置') == 'Node WARP settings' ]]
-[[ $(UI_LANGUAGE=zh ui_text '节点 WARP 设置') == '节点 WARP 设置' && -z "$C_RESET" ]]
+[[ $(UI_LANGUAGE=en ui_text '独立设置') == 'Custom' ]]
+[[ $(UI_LANGUAGE=zh ui_text '独立设置') == '独立设置' && -z "$C_RESET" ]]
 
 # The online launcher and its refreshed child each install with their own EXIT trap.
 require_root() { :; }

@@ -1,4 +1,4 @@
-# Argo-Xray · AGX v2026.12.22.01
+# Argo-Xray · AGX v2026.12.27.05
 
 Argo-Xray 用于在 Debian 或 Ubuntu 上部署和管理 Cloudflare Tunnel 节点。脚本安装 Xray 和 cloudflared，通过 Nginx 回源。运行 `agx` 即可管理节点、订阅和服务。
 
@@ -30,7 +30,7 @@ Argo-Xray 用于在 Debian 或 Ubuntu 上部署和管理 Cloudflare Tunnel 节�
 
 ### 使用配置文件
 
-复制 [配置示例](argo-xray.env.example)，填写 `ARGO_DOMAIN` 和 `ARGO_TOKEN`，将文件权限设为 `600`。首次安装时删除示例中的 `UUID` 行即可自动生成 UUID。已安装实例可以只导入要修改的字段。
+复制 [配置示例](argo-xray.env.example)，填写 `ARGO_DOMAIN` 和 `ARGO_TOKEN`，将配置文件保存为 UTF-8，权限设为 `600`。首次安装时删除示例中的 `UUID` 行即可自动生成 UUID。已安装实例可以只导入要修改的字段。
 
 ```bash
 bash argo-xray.sh -i -f /path/to/argo-xray.env
@@ -44,12 +44,15 @@ agx -f /path/to/argo-xray.env
 | 命令 | 用途 |
 | --- | --- |
 | `agx -n` / `agx -c` | 获取节点与订阅 / 管理配置、节点和 WARP |
+| `agx -r` | 打开配置维护（控制中心 12），选择 1 重载配置、2 导入配置或 0 退出脚本 |
 | `agx -a` / `agx -x` | 管理服务 / 运行诊断 |
 | `agx -t` / `agx -k` | 查看或重置流量统计 / 备份或恢复节点 |
 | `agx -v` / `agx -i` | 更新组件 / 打开安装菜单 |
 | `agx -l` / `agx -b` / `agx -u` | 切换语言 / 打开系统工具 / 卸载项目 |
 
 ## 节点与订阅
+
+订阅和终端列表按 `nodes.conf` 的行顺序显示。调换行即可排序，无需改端口。
 
 - **管理节点**：在 `agx -c` 中添加、修改或删除节点，保存后同步更新订阅。节点可沿用全局直连，也可单独指定 IPv4 / IPv6 直连、HTTP CONNECT（仅 TCP）或 SOCKS5。
 - **导入客户端**：客户端收到订阅名称 `Argo-Xray` 和 24 小时更新间隔。从 `agx -n` 复制对应客户端的订阅地址，粘贴到客户端的订阅导入页面。也可以打开订阅面板，在 Status 页检查订阅是否可访问。
@@ -61,11 +64,38 @@ agx -f /path/to/argo-xray.env
 
 直连默认优先使用 IPv4，仅有 IPv6 路由时使用 IPv6。在「配置中心 → WARP 分流」按域名或 geosite 配置 WARP。命中规则时走 WARP，其余流量使用节点指定出站，未指定时使用全局直连。
 
-启用 WARP 时可选 warp-IPv4（默认）或 warp-IPv6。节点默认继承全局规则，也可单独设置域名、geosite 和出口。域名输入 `All` 匹配全部目标，输入 `None` 取消全匹配。独立规则为空时该节点不走 WARP，选择「恢复全局设置」可重新继承。
+新增节点默认跟随全局，修改节点保留分流设置。启用 WARP 后，在「配置中心 → 9 节点 WARP」输入标签，选择 Global、Custom 或 Off，回车保留当前模式。编辑节点代理时输入 Direct 恢复直连。以上关键词不区分大小写。全局停用后所有节点使用常规出站，重新启用时沿用已保存的规则。
+
+### 节点文件
+
+**升级前请先另存主配置和节点文件。** 若节点仍为五字段，或主配置含 `WARP_NODE_RULES`，请用旧版卸载后重新安装，再按下方格式录入。旧归档无法直接恢复。
+
+`/etc/argo-xray/config/nodes.conf` 每行一个节点，格式为 `标签|协议|路径|端口|节点出站|WARP模式|WARP域名|WARP分类|WARP地址族`。行尾的空字段必须保留。若九字段 `custom` 行的第七列仍是 `warp:ipv4` 或 `warp:ipv6`，请将该列移至行尾，域名和分类依次前移一列。
+
+```text
+HK01|vless|/hk01|10003|direct|global|||
+HK02|vmess|/hk02|10001|direct:ipv4|off|||
+US01|trojan|/us01|10002|direct:ipv6|custom|openai.com,chatgpt.com|google|warp:ipv4
+US02|vless|/us02|10004|direct|custom|all||warp:ipv6
+```
+
+| 第六列 | 行为 | 第七至九列 |
+| --- | --- | --- |
+| `global` | 跟随全局规则 | 全部留空 |
+| `off` | 跳过 WARP | 全部留空 |
+| `custom` | 仅使用本节点规则，空规则不匹配流量 | 域名、geosite 分类、`warp:ipv4` 或 `warp:ipv6` |
+
+文件中用逗号分隔域名或分类。匹配全部目标时，第七列写 `all`，第八列留空。
+
+在交互菜单中，`+a.com,-b.com,c.com` 表示添加 a.com、删除 b.com、添加 c.com，重复项会跳过。`None` 清空当前项，`All` 匹配全部目标。首次设置 Custom 默认使用 IPv4，切回 Global 会清除独立规则和出口。
+
+手改 `config/argo-xray.env` 或 `config/nodes.conf` 后执行 `agx -r`（或 `AGX -R`），选择 1 重载配置。重载失败时会保留手改内容。按提示修正后重新加载，再用 `agx -x` 检查服务和握手。
+
+同机部署 AGS 和 AGX 时，回源、节点和统计端口不能互相占用。两者共用同一个 WARP 客户端，启用时请填写相同的代理端口（默认 `40000`）。
 
 ## 流量统计与备份
 
-`agx -t` 可查看累计上传、下载及各入站和出站的流量，服务重启后保留历史。`agx -k` 用于导出或恢复节点列表。完整迁移时请另行保存 `config/argo-xray.env`、`config/language` 和 `data/traffic.db`。单节点 WARP 规则随环境配置保存。
+`agx -t` 可查看累计上传、下载及各入站和出站的流量，服务重启后保留历史。`agx -k` 用于导出或恢复节点列表。完整迁移时请另行保存 `config/argo-xray.env`、`config/language` 和 `data/traffic.db`。节点备份包含各节点的 WARP 设置。
 
 ## 项目结构
 
@@ -88,7 +118,7 @@ VPS 上的项目目录为 `/etc/argo-xray/`。`bin/` 存放组件，`config/` �
 
 ## 致谢
 
-- 感谢 [GeoJS](https://www.geojs.io/) 提供公网 IP 和地理信息查询。
+- 感谢 [GeoJS](https://www.geojs.io/) 提供公网 IP 和地理信息查询，查询失败时使用 [ident.me](https://api.ident.me/) 回退。
 - 感谢 [Abacus](https://v2.jasoncameron.dev/abacus/) 提供脚本执行计数 API。
 - 感谢 [ArgoX](https://github.com/fscarmen/ArgoX) 和 [sba](https://github.com/fscarmen/sba) 提供实现参考。
 
