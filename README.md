@@ -1,4 +1,4 @@
-# Argo-Xray · AGX v2026.12.27.05
+# Argo-Xray · AGX v2026.12.31.01
 
 Argo-Xray 用于在 Debian 或 Ubuntu 上部署和管理 Cloudflare Tunnel 节点。脚本安装 Xray 和 cloudflared，通过 Nginx 回源。运行 `agx` 即可管理节点、订阅和服务。
 
@@ -6,7 +6,6 @@ Argo-Xray 用于在 Debian 或 Ubuntu 上部署和管理 Cloudflare Tunnel 节�
 
 - **系统**：使用 systemd 的 Debian / Ubuntu，支持 amd64 和 arm64。
 - **隧道与协议**：使用 Token 的固定 Cloudflare Tunnel，支持 VLESS、VMess、Trojan 和 Shadowsocks WebSocket，以及 VLESS XHTTP。
-- **订阅**：原始节点链接、Base64、Clash/Mihomo、Sing-box 和自动识别客户端的自适应订阅。
 - **管理**：支持节点独立出站、WARP 分流、累计流量统计、节点备份和中英文界面。
 
 ## 安装与管理
@@ -26,7 +25,7 @@ Argo-Xray 用于在 Debian 或 Ubuntu 上部署和管理 Cloudflare Tunnel 节�
      bash argo-xray.sh -i
    ```
 
-3. 选择「1 本地安装」，输入 Tunnel Token 和公开主机名。UUID 可使用自动生成的值，优选入口默认 `saas.sin.fan:443`，回源端口默认 `8080`。安装完成后运行 `agx -x` 检查服务，再运行 `agx -n` 获取订阅。
+3. 选择「1 本地安装」，输入 Tunnel Token 和公开主机名。UUID 可使用自动生成的值，优选入口默认 `jsdelivr.com:443`，回源端口默认 `8080`。安装完成后运行 `agx -x` 检查服务，再运行 `agx -n` 获取订阅。
 
 ### 使用配置文件
 
@@ -52,10 +51,28 @@ agx -f /path/to/argo-xray.env
 
 ## 节点与订阅
 
-订阅和终端列表按 `nodes.conf` 的行顺序显示。调换行即可排序，无需改端口。
+运行 `agx -n`，复制自适应订阅到客户端。默认名称为 `Argo-Xray`，默认每 24 小时更新一次（需客户端支持）。识别有误时请手选格式。
 
-- **管理节点**：在 `agx -c` 中添加、修改或删除节点，保存后同步更新订阅。节点可沿用全局直连，也可单独指定 IPv4 / IPv6 直连、HTTP CONNECT（仅 TCP）或 SOCKS5。
-- **导入客户端**：客户端收到订阅名称 `Argo-Xray` 和 24 小时更新间隔。从 `agx -n` 复制对应客户端的订阅地址，粘贴到客户端的订阅导入页面。也可以打开订阅面板，在 Status 页检查订阅是否可访问。
+| 客户端 | 自适应返回内容 |
+| --- | --- |
+| Mihomo、Clash Verge Rev、Stash | Clash YAML，完整规则需要支持 MRS 的 Mihomo 内核 |
+| Sing-box、SFA、SFI、SFM | Sing-box JSON，含 TUN、DNS 和路由 |
+| v2rayN、Throne、Neko、Shadowrocket | 按客户端生成的 Base64 节点 |
+| 其他客户端 | 通用 Base64，也可手动复制原始链接 |
+
+### 客户端分流
+
+Mihomo 和 Sing-box 完整配置首次启动需下载 MetaCubeX 规则。仅导入节点时，分流和 DNS 由客户端设置。
+
+- **绕过大陆**　拦截常见广告，局域网、大陆域名和大陆 IP 直连，其余走代理。按域名匹配时不额外解析 IP（AsIs）。
+- **DNS**　大陆域名和节点地址用直连 DoH，其他公网域名优先用 FakeIP，远程 DoH 走代理。接管系统 DNS 需启用并授权 TUN。应用自带的加密 DNS 可能绕过这些规则。
+- **IPv6**　全局直连选 IPv4 时不返回 AAAA，仍支持 IPv6 入口。自动和 IPv6 模式允许双栈。WARP 地址族单独设置。
+
+### 节点管理
+
+节点按 `nodes.conf` 行顺序显示。支持 UDP 的节点默认启用 UDP，HTTP 出站仅支持 TCP。Shadowsocks WS 使用 TCP 并关闭多路复用。
+
+- **管理节点**：在 `agx -c` 中添加、修改或删除节点，保存后同步更新订阅。
 - **选择传输**：VLESS XHTTP 使用 `packet-up`，可通过原始链接、Base64 或支持 XHTTP 的 Mihomo 客户端导入。Sing-box 订阅包含四种 WebSocket 节点。
 
 节点与路由改动优先通过 Xray API 热更新。涉及核心静态设置或热更新失败时会重启 Xray，原核心连接会断开。
@@ -93,20 +110,15 @@ US02|vless|/us02|10004|direct|custom|all||warp:ipv6
 
 同机部署 AGS 和 AGX 时，回源、节点和统计端口不能互相占用。两者共用同一个 WARP 客户端，启用时请填写相同的代理端口（默认 `40000`）。
 
-## 流量统计与备份
+## 流量、备份与恢复
 
-`agx -t` 可查看累计上传、下载及各入站和出站的流量，服务重启后保留历史。`agx -k` 用于导出或恢复节点列表。完整迁移时请另行保存 `config/argo-xray.env`、`config/language` 和 `data/traffic.db`。节点备份包含各节点的 WARP 设置。
+- `agx -t` 查看全局及各入站、出站流量，重启后保留历史。
+- `agx -k` 备份或恢复节点及其 WARP 设置。迁移时另存 `config/argo-xray.env`、`config/language` 和 `data/traffic.db`。
+- `agx -x` 比较当前文件与上次成功配置。仅修改注释也会触发提醒。
 
-## 项目结构
+同一项目一次只能应用一项配置变更。订阅生成期间仍可读取旧文件。重载失败时，先修正手改内容，再运行 `agx -r` 选择 1。
 
-| 仓库路径 | 内容 |
-| --- | --- |
-| [argo-xray.sh](argo-xray.sh) | 安装与管理入口 |
-| [argo-xray.sh.sha256](argo-xray.sh.sha256) | 安装脚本校验文件 |
-| [argo-xray.env.example](argo-xray.env.example) | 配置文件示例 |
-| [tests/](tests/) | 命令、配置与订阅的回归检查 |
-
-VPS 上的项目目录为 `/etc/argo-xray/`。`bin/` 存放组件，`config/` 存放运行配置和节点，`data/` 存放流量数据库，`subscriptions/` 存放客户端订阅和面板。
+**恢复参考**　`/etc/argo-xray/data/last-good.tar` 保存最近成功应用的主配置和节点文件。可解到私有目录比对。快照含 Token，请勿分享或用作 `agx -k` 的导入文件。
 
 ## 问题反馈
 

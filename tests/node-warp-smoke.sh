@@ -17,7 +17,7 @@ ensure_project_layout
 mkdir -p "$BIN_DIR"
 OUTBOUND_IP_FAMILY=ipv4
 load_env
-[[ "$SERVER:$SERVER_PORT:$ORIGIN_PORT:$WARP_PROXY_PORT" == saas.sin.fan:443:8080:40000 ]]
+[[ "$SERVER:$SERVER_PORT:$ORIGIN_PORT:$WARP_PROXY_PORT" == jsdelivr.com:443:8080:40000 ]]
 UUID=11111111-1111-4111-8111-111111111111 ARGO_DOMAIN=tunnel.example.com ARGO_TOKEN=test-token
 WARP_ENABLED=1 WARP_DOMAINS=example.com WARP_IP_FAMILY=ipv4
 UI_LANGUAGE=zh
@@ -29,7 +29,7 @@ prompt_install_values >"$stage/first-install" <<'EOF'
 
 EOF
 grep -Fq 'Argo 回源端口 [8080]' "$stage/first-install"
-grep -Fq '优选入口 [saas.sin.fan:443]' "$stage/first-install"
+grep -Fq '优选入口 [jsdelivr.com:443]' "$stage/first-install"
 ensure_nodes_config
 mkdir -p "$stage/argo-xray-nodes-backup" "$stage/argofusion-nodes-backup"
 cp "$NODES_CONFIG" "$stage/argo-xray-nodes-backup/nodes.conf"
@@ -304,6 +304,15 @@ grep -Eq '^  • IPv4 出口 +192\.0\.2\.2$' "$stage/egress-hints"
 grep -Eq '^  • IPv6 出口 +2001:db8::2$' "$stage/egress-hints"
 qrencode() { [[ "$3" == -o ]] && printf '<svg xmlns="http://www.w3.org/2000/svg"/>\n' >"$4"; }
 generate_nodes
+# A late renderer failure must not expose any candidate files.
+(
+  before="$(sha256sum "$NODES_FILE" "$SUBSCRIPTION_DIR"/*)"
+  SERVER=changed.example.org
+  write_subscription_panel() { return 1; }
+  if generate_nodes; then exit 1; fi
+  [[ "$(sha256sum "$NODES_FILE" "$SUBSCRIPTION_DIR"/*)" == "$before" ]]
+  ! compgen -G "$SUBSCRIPTION_DIR/.build.*" >/dev/null
+)
 NGINX_CONFIG="$stage/argo-xray.conf"
 nginx() { :; }
 write_nginx_config
@@ -311,6 +320,25 @@ write_nginx_config
 [[ "$(grep -Fc 'add_header Profile-Update-Interval 24;' "$NGINX_CONFIG")" == 5 ]]
 grep -Fq '<title>AGX Subscription</title>' "$SUBSCRIPTION_DIR/index.html"
 [[ "$(grep -o 'class="download file-qr"' "$SUBSCRIPTION_DIR/index.html" | wc -l)" == 5 ]]
+grep -Fq "filename=\"$PROJECT_NAME.yaml\"" "$NGINX_CONFIG"
+grep -Fq "filename=\"$PROJECT_NAME.json\"" "$NGINX_CONFIG"
+grep -Fq '~*shadowrocket ' "$NGINX_CONFIG"
+base64 -d "$SUBSCRIPTION_DIR/subscription.shadowrocket" >"$DATA_DIR/rocket.txt"
+grep -Fq 'obfs=websocket' "$DATA_DIR/rocket.txt"
+grep -Fq '"rule-set:ads": "rcode://success"' "$SUB_CLASH_FILE"
+grep -Fq 'RULE-SET,cnip,DIRECT,no-resolve' "$SUB_CLASH_FILE"
+grep -Fq 'https://1.1.1.1/dns-query#PROXY' "$SUB_CLASH_FILE"
+jq -e '
+  .dns.final == "remote" and .route.final == "PROXY" and
+  any(.dns.servers[]; .type == "https" and .detour == "PROXY") and
+  any(.dns.servers[]; .type == "fakeip") and
+  [.route.rule_set[].tag] == ["ads","cn","cnip"] and
+  all(.route.rules[]; .action != "resolve")
+' "$SUB_SING_BOX_FILE" >/dev/null
+base64 -d "$SUBSCRIPTION_DIR/subscription.throne" >"$DATA_DIR/throne.txt"
+base64 -d "$SUBSCRIPTION_DIR/subscription.v2rayn" >"$DATA_DIR/v2.txt"
+grep -Fq 'max_early_data=2560' "$DATA_DIR/throne.txt"
+grep -Fq 'v2rayn://shadowsocks/' "$DATA_DIR/v2.txt"
 for route in raw auto base64 clash sing-box; do
   grep -Fq "location = /${UUID}/$route-qr.svg {" "$NGINX_CONFIG"
   grep -Fq '<svg' "$SUBSCRIPTION_DIR/subscription.$route.svg"

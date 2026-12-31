@@ -48,7 +48,22 @@ write_nginx_config
 write_services
 generate_nodes
 : >"$sandbox/actions"
+(
+  flock() { return 1; }
+  if (begin_config_change) >"$sandbox/busy-lock" 2>&1; then exit 1; fi
+  grep -Fq '另一个配置操作正在运行.' "$sandbox/busy-lock"
+)
 reapply_config
+[[ -z "${CONFIG_LOCK_FD:-}" ]]
+check_last_good
+(
+  mkdir "$sandbox/edited"
+  cp "$ENV_FILE" "$sandbox/edited/${ENV_FILE##*/}"
+  printf '# fixture-secret\n' >>"$sandbox/edited/${ENV_FILE##*/}"
+  if ENV_FILE="$sandbox/edited/${ENV_FILE##*/}" check_last_good >"$sandbox/drift"; then exit 1; fi
+  grep -Fq "${ENV_FILE##*/}" "$sandbox/drift"
+  ! grep -Fq 'fixture-secret' "$sandbox/drift"
+)
 [[ ! -s "$sandbox/actions" ]]
 jq -e '[.inbounds[].tag] == ["Last","First"] and all(.routing.rules[]; .outboundTag != "warp")' "$XRAY_CONFIG" >/dev/null
 jq -e '[.outbounds[:2][].tag] == ["Last","First"]' "$SUB_SING_BOX_FILE" >/dev/null
@@ -140,9 +155,13 @@ reapply_config
 jq -e 'any(.routing.rules[]; .outboundTag == "warp-ipv6" and .inboundTag == ["Renamed"])' "$XRAY_CONFIG" >/dev/null
 : >"$sandbox/actions"
 cp "$XRAY_CONFIG" "$sandbox/original"
+tar -xOf "$DATA_DIR/last-good.tar" "${ENV_FILE##*/}" | cmp - "$ENV_FILE"
+tar -xOf "$DATA_DIR/last-good.tar" nodes.conf | cmp - "$NODES_CONFIG"
+cp "$DATA_DIR/last-good.tar" "$DATA_DIR/saved.tar"
 printf 'WARP_NODE_RULES=""\n' >>"$ENV_FILE"
 if (reapply_config) >"$sandbox/error" 2>&1; then exit 1; fi
 grep -q 'WARP_NODE_RULES' "$sandbox/error"
 cmp "$sandbox/original" "$XRAY_CONFIG"
 [[ ! -s "$sandbox/actions" ]]
+cmp "$DATA_DIR/saved.tar" "$DATA_DIR/last-good.tar"
 echo REAPPLY_SMOKE_OK
